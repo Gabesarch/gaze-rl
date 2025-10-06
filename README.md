@@ -15,18 +15,14 @@ The repositories live side by side and share a single Python environment plus co
 ### Prerequisites
 - Linux with CUDA-capable GPUs (tested on Princeton Della cluster).
 - Python 3.10 (3.9 works but 3.10 recommended).
-- Git, Conda/Miniconda, and `uv` (https://github.com/astral-sh/uv).
+- Git, Conda/Miniconda.
 
 ### Clone Repositories
 ```bash
-mkdir -p ~/repo
-cd ~/repo
-
 git clone git@github.com:Gabesarch/reason-vlm-eval.git
 git clone git@github.com:Gabesarch/reason-vlm-sft.git
 git clone git@github.com:Gabesarch/reason-vlm-rl.git
 ```
-The rest of this README assumes the repos live under `~/repo/` as above.
 
 ### Create / Update Conda Environment
 We use a single environment for all three repos.
@@ -36,16 +32,19 @@ conda activate reason-vlm
 pip install uv
 
 # reason-vlm-eval (lmms-eval fork)
-cd ~/repo/reason-vlm-eval
+cd reason-vlm-eval
 uv pip install -e .
+cd ..
 
 # reason-vlm-sft (LLaMA-Factory fork)
-cd ~/repo/reason-vlm-sft
+cd reason-vlm-sft
 uv pip install -e .
+cd ..
 
 # reason-vlm-rl (veRL fork)
-cd ~/repo/reason-vlm-rl
+cd reason-vlm-rl
 pip install --no-deps -e .
+cd ..
 
 # Shared packages / overrides
 pip install git+https://github.com/huggingface/transformers
@@ -55,23 +54,13 @@ uv pip install deepspeed qwen-vl-utils==0.0.14 mathruler
 ```
 Re-run the `uv pip install -e .` commands after pulling repo changes that modify dependencies.
 
-### Environment & Paths
-Set project-specific paths in `set_paths.sh` for each repo. Adjust `ROOT_PATH` to your scratch space. Example below:
+### Environment & Paths - Important!
+Set project-specific paths in `set_paths.sh` for each repo and should be edited for your account. Revise `set_paths.sh.example`. Then run:
 
 ```bash
-export ROOT_PATH="/scratch/gpfs/ZHUANGL/gs1693"
-
-export HF_HOME="$ROOT_PATH/hf_cache"
-export HF_DATASETS_CACHE="$HF_HOME/datasets"
-export TRANSFORMERS_CACHE="$HF_HOME/transformers"
-export VLLM_CACHE_ROOT="$ROOT_PATH/vllm_cache"
-mkdir -p "$TRANSFORMERS_CACHE" "$HF_DATASETS_CACHE" "$VLLM_CACHE_ROOT"
-
-export WANDB_DIR="$ROOT_PATH"
-mkdir -p "$WANDB_DIR"
-
-source ~/miniconda3/etc/profile.d/conda.sh
-conda activate reason-vlm
+cp set_paths.sh.example reason-vlm-eval/set_paths.sh
+cp set_paths.sh.example reason-vlm-sft/set_paths.sh
+cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 ```
 
 ---

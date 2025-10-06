@@ -3,7 +3,7 @@
 #SBATCH --nodes=1 
 #SBATCH --mem=500G
 #SBATCH --cpus-per-task=64
-#SBATCH --gres=gpu:4
+#SBATCH --gres=gpu:8
 #SBATCH --time=12:00:00
 #SBATCH --partition=pli-c
 #SBATCH --output=slurm/output/output_%j.log
@@ -12,29 +12,23 @@
 set -x
 ENGINE=${1:-vllm}
 
-SCRIPT_DIR=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-SCRIPT_NAME=$(basename "${BASH_SOURCE[0]}")
-REPO_ROOT="$SCRIPT_DIR"
-while [ "$REPO_ROOT" != "/" ] && [ ! -f "$REPO_ROOT/set_paths.sh" ]; do
-  REPO_ROOT=$(dirname "$REPO_ROOT")
-done
-if [ ! -f "$REPO_ROOT/set_paths.sh" ]; then
-  echo "[run_grpo_qwen2_5] Unable to locate set_paths.sh from $SCRIPT_DIR" >&2
-  exit 1
-fi
 # shellcheck source=/dev/null
-source "$REPO_ROOT/set_paths.sh"
 
-REWARD_FN_PATH="${REWARD_FN_PATH:-$REPO_ROOT/verl/utils/reward_score/string_match.py}"
-DATA_ROOT="${DATA_ROOT:-$ROOT_PATH/reason_vlm_datasets}"
-IMAGE_ROOT="${IMAGE_ROOT:-$DATA_ROOT}"
-SYSTEM_PROMPT="${SYSTEM_PROMPT:-./examples/prompts/qwen2_5vl_datagen.txt}"
+source "./set_paths.sh"
 
-MODEL_PATH="${MODEL_PATH:-$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct}"
-SAVE_ROOT="${SAVE_ROOT:-$ROOT_PATH}"
+cd "$REPO_ROOT/reason-vlm-rl"
 
-TRAIN_FILES="${TRAIN_FILES:-$DATA_ROOT/chart_and_ocr/train_rl.jsonl}"
-VAL_FILES="${VAL_FILES:-$DATA_ROOT/chart_and_ocr/val_rl.jsonl}"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match.py"
+DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
+IMAGE_ROOT="$DATA_ROOT"
+SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
+
+MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
+SAVE_ROOT="$ROOT_PATH"
+
+TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.jsonl"
+VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.jsonl"
+
 
 # 1) Force offline everywhere
 export HF_HUB_OFFLINE=1
@@ -53,7 +47,7 @@ export WANDB_MODE=offline
 
 export TQDM_MININTERVAL=10
 
-NUM_GPUS=4 # number of gpus on node
+NUM_GPUS=8 # number of gpus on node
 
 export NCCL_DEBUG=INFO
 export NCCL_ASYNC_ERROR_HANDLING=1
@@ -68,8 +62,8 @@ export NCCL_NVLS_ENABLE=0     # no NVSwitch on this box
 
 # Data Processing Parameters
 TRAIN_BATCH_SIZE=512
-MAX_PROMPT_LENGTH=1024
-MAX_RESPONSE_LENGTH=2048
+MAX_PROMPT_LENGTH=8192
+MAX_RESPONSE_LENGTH=8192
 FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
 IMAGE_KEY='images'
@@ -165,6 +159,6 @@ python3 -m verl.trainer.main_ppo \
     trainer.test_freq=$TRAINER_TEST_FREQ \
     trainer.default_local_dir=$DEFAULT_LOCAL_DIR \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
-    reward_model.custom_reward_function.path=$REWARD_FN_PATH \
-    reward_model.custom_reward_function.name=compute_score_from_data_source \
-    reward_model.custom_reward_function.reward_kwargs.format_score=0.5 $@
+    custom_reward_function.path=$REWARD_FN_PATH \
+    custom_reward_function.name=compute_score_from_data_source \
+    +custom_reward_function.reward_kwargs.format_score=0.5 $@
