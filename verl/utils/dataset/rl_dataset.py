@@ -102,12 +102,20 @@ class RLHFDataset(Dataset):
         self.prompt_key = config.get("prompt_key", "prompt")
         self.image_key = config.get("image_key", "images")
         self.video_key = config.get("video_key", "videos")
+        self.image_root = config.get("image_root", None)
         self.max_prompt_length = config.get("max_prompt_length", 1024)
         self.return_raw_chat = config.get("return_raw_chat", False)
         self.return_full_prompt = config.get("return_full_prompt", False)
         self.truncation = config.get("truncation", "error")
         self.filter_overlong_prompts = config.get("filter_overlong_prompts", True)
         self.apply_chat_template_kwargs = config.get("apply_chat_template_kwargs", {})
+
+        # system prompt
+        self.system_prompt = config.get("system_prompt", None)
+        if isinstance(self.system_prompt, str):
+            if os.path.exists(self.system_prompt):
+                with open(self.system_prompt, "r") as f:
+                    self.system_prompt = f.read()
 
         self.num_workers = config.get("filter_overlong_prompts_workers", max(1, os.cpu_count() // 4))
         self.num_workers = min(self.num_workers, os.cpu_count())
@@ -130,9 +138,14 @@ class RLHFDataset(Dataset):
 
     def _read_files_and_tokenize(self):
         dataframes = []
-        for parquet_file in self.data_files:
-            # read parquet files and cache
-            dataframe = datasets.load_dataset("parquet", data_files=parquet_file)["train"]
+        for data_file in self.data_files:
+            # Determine backend based on file suffix so we can accept parquet and JSONL inputs.
+            data_file_lower = data_file.lower()
+            if data_file_lower.endswith((".jsonl", ".json", ".jsonl.gz", ".json.gz")):
+                dataframe = datasets.load_dataset("json", data_files=data_file, split="train")
+            else:
+                dataframe = datasets.load_dataset("parquet", data_files=data_file, split="train")
+
             dataframes.append(dataframe)
         self.dataframe: datasets.Dataset = datasets.concatenate_datasets(dataframes)
 
@@ -153,12 +166,12 @@ class RLHFDataset(Dataset):
                 from verl.utils.dataset.vision_utils import process_image, process_video
 
                 def doc2len(doc) -> int:
-                    messages = self._build_messages(doc)
+                    messages = self._build_messages(doc, remove_prompt=False)
                     raw_prompt = self.processor.apply_chat_template(
                         messages, add_generation_prompt=True, tokenize=False, **self.apply_chat_template_kwargs
                     )
                     images = (
-                        [process_image(image) for image in doc[image_key]]
+                        [process_image(image, self.image_root) for image in doc[image_key]]
                         if image_key in doc and doc[image_key]
                         else None
                     )
@@ -173,9 +186,10 @@ class RLHFDataset(Dataset):
             else:
 
                 def doc2len(doc) -> int:
+                    messages = self._build_messages(doc, remove_prompt=False)
                     return len(
                         tokenizer.apply_chat_template(
-                            doc[prompt_key], add_generation_prompt=True, **self.apply_chat_template_kwargs
+                            messages, add_generation_prompt=True, **self.apply_chat_template_kwargs
                         )
                     )
 
@@ -200,12 +214,38 @@ class RLHFDataset(Dataset):
     def __len__(self):
         return len(self.dataframe)
 
-    def _build_messages(self, example: dict):
-        messages: list = example.pop(self.prompt_key)
+    def _build_messages(self, example: dict, *, remove_prompt: bool = True) -> list[dict]:
+        """Normalize raw prompt payloads into a chat-style message list.
 
+        Args:
+            example: Single sample dictionary that contains the prompt payload.
+            remove_prompt: Whether the prompt field should be removed from the sample.
+
+        Returns:
+            A list of message dictionaries compatible with the tokenizer chat template.
+        """
+
+        if self.prompt_key not in example:
+            raise KeyError(f"Prompt key '{self.prompt_key}' not found in example")
+
+        raw_messages = example.pop(self.prompt_key) if remove_prompt else example[self.prompt_key]
+
+        messages = self._normalize_messages(raw_messages)
+
+        # If the sample references images/videos we need to split inline tokens
+        # such as <image>/<video> into multimodal content blocks.
         if self.image_key in example or self.video_key in example:
             for message in messages:
-                content = message["content"]
+                content = message.get("content")
+                if isinstance(content, list):
+                    # Already processed into multimodal segments.
+                    continue
+                if not isinstance(content, str):
+                    raise TypeError(
+                        "Expected message 'content' to be a string or list when images/videos are present, "
+                        f"got {type(content).__name__}"
+                    )
+
                 content_list = []
                 segments = re.split("(<image>|<video>)", content)
                 segments = [item for item in segments if item != ""]
@@ -220,6 +260,46 @@ class RLHFDataset(Dataset):
                 message["content"] = content_list
 
         return messages
+
+    def _normalize_messages(self, raw_messages) -> list[dict]:
+        """Convert various prompt payload formats into a list of message dicts."""
+
+        if isinstance(raw_messages, dict):
+            return [self._ensure_message_dict(raw_messages)]
+
+        if isinstance(raw_messages, str):
+            if self.system_prompt:
+                return [self._ensure_message_dict({"role": "system", "content": self.system_prompt}), self._ensure_message_dict({"role": "user", "content": raw_messages})]
+            else:
+                return [self._ensure_message_dict({"role": "user", "content": raw_messages})]
+
+        if isinstance(raw_messages, (list, tuple)):
+            normalized: list[dict] = []
+            for idx, message in enumerate(raw_messages):
+                default_role = "user" if idx == 0 else "assistant"
+                if isinstance(message, dict):
+                    normalized.append(self._ensure_message_dict(message, default_role=default_role))
+                elif isinstance(message, str):
+                    normalized.append(self._ensure_message_dict({"role": default_role, "content": message}))
+                else:
+                    normalized.append(
+                        self._ensure_message_dict({"role": default_role, "content": str(message)})
+                    )
+
+            return normalized
+
+        raise TypeError(
+            "Unsupported prompt payload type. Expected dict, list, tuple, or str, "
+            f"but received {type(raw_messages).__name__}"
+        )
+
+    @staticmethod
+    def _ensure_message_dict(message: dict, default_role: str = "user") -> dict:
+        msg = dict(message)
+        msg.setdefault("role", default_role)
+        if "content" not in msg:
+            raise KeyError("Message dict must contain a 'content' field")
+        return msg
 
     def __getitem__(self, item):
         """

@@ -14,13 +14,19 @@
 
 from io import BytesIO
 from typing import Optional
+import os
 
 import torch
 from PIL import Image
 from qwen_vl_utils import fetch_image, fetch_video
 
 
-def process_image(image: dict | Image.Image) -> Image.Image:
+def process_image(image: dict | Image.Image | str, image_root: Optional[str] = None) -> Image.Image:
+    if isinstance(image, str):
+        if image_root is not None:
+            image = os.path.join(image_root, image)
+        return Image.open(image)
+
     if isinstance(image, Image.Image):
         return image.convert("RGB")
 
