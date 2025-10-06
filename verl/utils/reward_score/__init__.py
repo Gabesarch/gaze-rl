@@ -89,6 +89,17 @@ def default_compute_score(
         from . import geo3k
 
         res = geo3k.compute_score(solution_str, ground_truth)
+    elif data_source in {
+        "reason_vlm/chartqa_string_match",
+        "reason-vlm/chartqa_string_match",
+        "reason_vlm/chartqa",
+        "reason-vlm/chartqa",
+        "reason_vlm/chart_and_ocr",
+        "reason-vlm/chart_and_ocr",
+    }:
+        from . import string_match
+
+        res = string_match.compute_score(solution_str, ground_truth)
     elif data_source in [
         "searchR1_nq",
         "searchR1_triviaqa",
