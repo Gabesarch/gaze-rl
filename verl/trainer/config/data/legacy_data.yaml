@@ -16,6 +16,9 @@ val_files: ~/data/rlhf/gsm8k/test.parquet
 # The field in the dataset where the prompt is located. Default is 'prompt'.
 prompt_key: prompt
 
+# system prompt
+system_prompt: "You are a helpful assistant."
+
 # The field used to select the reward function (if using different ones per example).
 reward_fn_key: data_source
 
