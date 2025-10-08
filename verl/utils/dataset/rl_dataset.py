@@ -265,7 +265,10 @@ class RLHFDataset(Dataset):
         """Convert various prompt payload formats into a list of message dicts."""
 
         if isinstance(raw_messages, dict):
-            return [self._ensure_message_dict(raw_messages)]
+            if self.system_prompt:
+                return [self._ensure_message_dict({"role": "system", "content": self.system_prompt}), self._ensure_message_dict(raw_messages)]
+            else:
+                return [self._ensure_message_dict(raw_messages)]
 
         if isinstance(raw_messages, str):
             if self.system_prompt:
@@ -277,6 +280,8 @@ class RLHFDataset(Dataset):
             normalized: list[dict] = []
             for idx, message in enumerate(raw_messages):
                 default_role = "user" if idx == 0 else "assistant"
+                if idx == 0 and self.system_prompt:
+                    normalized.append(self._ensure_message_dict({"role": "system", "content": self.system_prompt}))
                 if isinstance(message, dict):
                     normalized.append(self._ensure_message_dict(message, default_role=default_role))
                 elif isinstance(message, str):

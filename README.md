@@ -48,7 +48,7 @@ cd ..
 
 # Shared packages / overrides
 pip install git+https://github.com/huggingface/transformers
-uv pip install -U vllm --torch-backend=auto --extra-index-url https://wheels.vllm.ai/nightly
+uv pip install vllm --torch-backend=auto
 uv pip install flash-attn --no-build-isolation
 uv pip install deepspeed qwen-vl-utils==0.0.14 mathruler
 ```
@@ -79,7 +79,7 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
   - `verl/utils/dataset/` – dataset adapters used by RL training loops.
 - **reason-vlm-eval**
   - `examples/` – evaluation runners (single checkpoint, arrays, model/dataset pre-download).
-  - `lmms_eval/tasks/` – task definitions (YAML + utilities) for ChartQA, AI2D, CharXiv, MMStar, Hallusion Bench, etc.
+  - `lmms_eval/tasks/` – task definitions (YAML + utilities) for ChartQA, AI2D, CharXiv, MMStar, Hallusion Bench, etc. Each type of model (qwen zero shot, cot, direct answer, and reasoning) should have its own yaml file, each with a seperate task name.
   - `lmms_eval/models/` – model wrappers (simple vs chat) for VLLM and HF inference backends.
   - `lmms_eval/evaluator.py` – main entrypoint powering `examples/della/*.sh`.
   - `lmms_eval/loggers/` – lightweight logging (JSON outputs, Weights & Biases integration).
@@ -90,8 +90,6 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 
 ### 1. Supervised Fine-Tuning (reason-vlm-sft)
 
-**Goal:** generate/curate reasoning-rich instruction data, fine-tune base VLMs, and export checkpoints for evaluation or RL warm starts.
-
 1. **Prepare Base Datasets**
    - Use `examples/data_preprocessing/download_and_format_fine_vision_subset.py` to cache the FineVision subsets referenced in configs.
    - `examples/data_preprocessing/format_subset.sh` orchestrates download + formatting (tweak env vars at top).
@@ -99,7 +97,7 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 
 2. **Generate Reasoning Rollouts**
    - Run seed rollouts with VLLM: `examples/data_gen/generate_rollouts_vllm.py` (Python) or `run_rollouts_qwen3vl_vllm.sh`, `run_rollouts_internVL3_5_vllm.sh` (shell wrappers).
-   - Judge trajectories: `examples/data_gen/evaluate_rollouts_vllm.py` plus helpers `evaluate_rollouts.sh` / `evaluate_rollouts_arguments_DEL.sh` for batch SLURM jobs.
+   - Judge trajectories: `examples/data_gen/evaluate_rollouts_vllm.py` plus helpers `evaluate_rollouts.sh` / `evaluate_rollouts_arguments.sh` for batch SLURM jobs.
    - Filter & format accepted reasoning chains into ShareGPT-style JSONL: `examples/data_gen/format_judged_rollouts_sharegpt.py` or the convenience wrapper `run_format_sharegpt.sh`.
    - Visualization/debugging tools: `visualize_judged_rollouts.py`, `sample_rollouts_html.py`, and `visualize_rollouts*.sh` scripts.
 
@@ -112,11 +110,9 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 4. **Evaluate SFT Checkpoints**
    - After training, point `reason-vlm-eval/examples/submit_eval_array.sh` at the checkpoint directory containing `step_*` folders.
    - Use `eval_checkpoints_array.sbatch` as the SLURM template; customize task list via YAMLs in `lmms_eval/tasks/`.
-   - For quick smoke tests, run `examples/qwen25vl_cot.sh` with one `MODEL_PATH`.
+   - For quick smoke tests, run `examples/eval_zero_shot_model.sh` with one `MODEL_PATH`.
 
 ### 2. Reinforcement Learning (reason-vlm-rl)
-
-**Goal:** continue training SFT checkpoints with GRPO/PPO using curated reward models.
 
 1. **Stage Dependencies & Data**
    - Data should be generated from `examples/data_preprocessing/download_and_format_fine_vision_subset.py` (same as SFT)
@@ -125,21 +121,19 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
    - Entry scripts: `examples/run_grpo_qwen2_5.sh`, `run_grpo_geo3k_qwen2_5_vl-7b.sh`.
    - Adjust hyperparameters via YAMLs in `verl/trainer/config/`
    - Core trainer code: `verl/trainer/main_ppo.py`, `verl/trainer/ppo/ray_trainer.py`, and utilities under `verl/utils/` (dataset | vision | logging).
+   - If you get OOM errors, please tune parameters: https://verl.readthedocs.io/en/latest/perf/perf_tuning.html 
 
 3. **Evaluate RL Checkpoints**
     - TODO
 
 ### 3. Evaluation (reason-vlm-eval)
 
-**Goal:** run standardized benchmarks on checkpoints from SFT or RL.
-
 1. **Configure Models & Tasks**
    - Model wrappers live in `lmms_eval/models/{simple,chat}/`. Choose the wrapper that matches your inference backend (VLLM, Transformers, HuggingFace Accelerate).
-   - Task definitions in `lmms_eval/tasks/<domain>/*.yaml` describe prompts, metrics, and dataset splits. Duplicate a YAML to introduce variations (e.g., CoT vs direct response).
+   - Task definitions in `lmms_eval/tasks/<domain>/*.yaml` describe prompts, metrics, and dataset splits. Duplicate a YAML to introduce variations (e.g., CoT vs direct response). Each type of model (qwen zero shot, cot, direct answer, and reasoning) should have its own yaml file, each with a seperate task name.
 
 2. **Run Single Evaluation**
-   - `examples/qwen25vl_cot.sh` runs a single checkpoint with chain-of-thought prompts.
-   - `examples/qwen25vl_DEL.sh` variants toggle dataset subsets or offline caches for Della.
+   - `examples/eval_zero_shot_model.sh` runs a single checkpoint with chain-of-thought prompts.
    - Output artifacts land in `$ROOT_PATH/lmms_eval/<run-name>/` (JSONL samples + aggregate JSON results).
 
 3. **Batch Evaluate Checkpoints**
@@ -160,7 +154,7 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 ## Data Generation & Analysis Utilities
 
 - `reason-vlm-sft/examples/data_gen/visualize_rollouts.sh` – render judged rollouts into HTML snapshots.
-- `reason-vlm-sft/examples/data_gen/visualize_rollouts_DEL.sh` – SLURM-compatible visualization pipeline.
+- `reason-vlm-sft/examples/data_gen/visualize_rollouts.sh` – SLURM-compatible visualization pipeline.
 - `reason-vlm-sft/examples/data_gen/visualize_rollouts.py` – underlying renderer for ShareGPT JSONL inputs.
 - `reason-vlm-sft/examples/sample_rollouts_html.py` – random HTML sampling for QA.
 - `reason-vlm-sft/examples/data_gen/data_gen_rollouts_*.sh` – baked configurations for different base models (Qwen2.5-VL, Qwen3-VL, InternVL3.5).
