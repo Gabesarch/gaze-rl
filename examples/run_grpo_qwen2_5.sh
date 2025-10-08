@@ -1,11 +1,12 @@
 #!/bin/bash
-#SBATCH --job-name=verl_grpo_example_geo3k
+#SBATCH --job-name=verl_grpo_qwen2_5
 #SBATCH --nodes=1 
-#SBATCH --mem=500G
+#SBATCH --mem=900G
 #SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
 #SBATCH --time=12:00:00
 #SBATCH --partition=pli-c
+#SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
 #SBATCH --error=slurm/error/error_%j.log
 
@@ -26,9 +27,11 @@ SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 SAVE_ROOT="$ROOT_PATH"
 
-TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.jsonl"
-VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.jsonl"
+TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
 
+# TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.debug.jsonl"
+# VAL_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.debug.jsonl"
 
 # 1) Force offline everywhere
 export HF_HUB_OFFLINE=1
@@ -61,13 +64,14 @@ export NCCL_NVLS_ENABLE=0     # no NVSwitch on this box
 ### RUNTIME PARAMETERS
 
 # Data Processing Parameters
-TRAIN_BATCH_SIZE=512
+# TRAIN_BATCH_SIZE=512
+TRAIN_BATCH_SIZE=128
 MAX_PROMPT_LENGTH=8192
 MAX_RESPONSE_LENGTH=8192
 FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
 IMAGE_KEY='images'
-PROMPT_KEY='problem'
+PROMPT_KEY='prompt'
 
 # Model Configuration
 # MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
@@ -75,13 +79,14 @@ PROMPT_KEY='problem'
 # Actor Training Parameters
 ACTOR_LR=1e-6
 ACTOR_PPO_MINI_BATCH_SIZE=128
-ACTOR_PPO_MICRO_BATCH_SIZE_PER_GPU=10
+ACTOR_PPO_MICRO_BATCH_SIZE_PER_GPU=8
 ACTOR_USE_KL_LOSS=True
 ACTOR_KL_LOSS_COEF=0.01
 ACTOR_KL_LOSS_TYPE='low_var_kl'
 ACTOR_ENTROPY_COEFF=0
 ACTOR_USE_FSDP_PARAM_OFFLOAD=False
 ACTOR_FSDP_CONFIG_PARAM_OFFLOAD=False
+ACTOR_STRATEGY="fsdp2"
 
 # Actor Rollout Parameters
 ACTOR_ROLLOUT_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU=8
@@ -91,7 +96,9 @@ ACTOR_ROLLOUT_GPU_MEMORY_UTILIZATION=0.7
 ACTOR_ROLLOUT_ENABLE_CHUNKED_PREFILL=False
 ACTOR_ROLLOUT_ENFORCE_EAGER=False
 ACTOR_ROLLOUT_FREE_CACHE_ENGINE=True
-ACTOR_ROLLOUT_N=5
+ACTOR_ROLLOUT_N=8
+MAX_NUM_BATCHED_TOKENS=8192 # max number of tokens in a batch
+MAX_NUM_SEQS=1024 # max number of sequences for rollouts
 
 # Actor Reference Model Parameters
 ACTOR_REF_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU=20
@@ -101,8 +108,8 @@ ACTOR_REF_FSDP_CONFIG_PARAM_OFFLOAD=True
 CRITIC_WARMUP=0
 
 # Trainer Parameters
-TRAINER_PROJECT_NAME='verl_grpo_example_geo3k'
-TRAINER_EXPERIMENT_NAME='qwen2_5_vl_7b_function_rm'
+TRAINER_PROJECT_NAME='verl'
+TRAINER_EXPERIMENT_NAME='qwen2_5_vl_7b_train_chartocr'
 TRAINER_SAVE_FREQ=20
 TRAINER_TEST_FREQ=5
 TRAINER_TOTAL_EPOCHS=10
@@ -134,11 +141,17 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.actor.kl_loss_coef=$ACTOR_KL_LOSS_COEF \
     actor_rollout_ref.actor.kl_loss_type=$ACTOR_KL_LOSS_TYPE \
     actor_rollout_ref.actor.entropy_coeff=$ACTOR_ENTROPY_COEFF \
+    actor_rollout_ref.actor.strategy=$ACTOR_STRATEGY \
     actor_rollout_ref.model.enable_gradient_checkpointing=True \
     actor_rollout_ref.actor.fsdp_config.param_offload=$ACTOR_USE_FSDP_PARAM_OFFLOAD \
     actor_rollout_ref.actor.fsdp_config.optimizer_offload=$ACTOR_FSDP_CONFIG_PARAM_OFFLOAD \
     actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU \
     actor_rollout_ref.rollout.tensor_model_parallel_size=$ACTOR_ROLLOUT_TENSOR_MODEL_PARALLEL_SIZE \
+    actor_rollout_ref.rollout.disable_log_stats=False \
+    +actor_rollout_ref.actor.fsdp_config.model_dtype=bf16 \
+    +actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype=bf16 \
+    +actor_rollout_ref.ref.fsdp_config.model_dtype=bf16 \
+    +critic.model.fsdp_config.model_dtype=bf16 \
     actor_rollout_ref.rollout.name=$ENGINE \
     +actor_rollout_ref.rollout.engine_kwargs.vllm.disable_mm_preprocessor_cache=True \
     actor_rollout_ref.rollout.gpu_memory_utilization=$ACTOR_ROLLOUT_GPU_MEMORY_UTILIZATION \

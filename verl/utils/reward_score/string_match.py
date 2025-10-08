@@ -109,13 +109,13 @@ def compute_score(predict_str: str, ground_truth: str, use_boxed: bool = True, f
 
 def compute_score_from_data_source(
     data_source: str,  # noqa: ARG001
-    predict_str: str,
+    solution_str: str,
     ground_truth: str,
     extra_info=None,  # noqa: ARG001
-    use_boxed: bool = True,
+    use_boxed: bool = False,
     format_score: float = 0.5,
     **_: dict,
 ) -> float:
     """Adapter for custom_reward_function configs that expect default signature."""
 
-    return compute_score(predict_str, ground_truth, use_boxed=use_boxed, format_score=format_score)
+    return compute_score(solution_str, ground_truth, use_boxed=use_boxed, format_score=format_score)
