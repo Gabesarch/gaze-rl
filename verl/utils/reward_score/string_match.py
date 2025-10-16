@@ -101,10 +101,20 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = True) -> f
     return 1.0 if predicted == truth else 0.0
 
 
-def compute_score(predict_str: str, ground_truth: str, use_boxed: bool = True, format_score: float = 0.5) -> float:
+def compute_score(
+    predict_str: str,
+    ground_truth: str,
+    use_boxed: bool = True,
+    format_score: float = 0.5,
+) -> dict[str, float]:
     accuracy = acc_reward(predict_str, ground_truth, use_boxed=use_boxed)
     formatting = format_reward(predict_str)
-    return (1.0 - format_score) * accuracy + format_score * formatting
+    score = (1.0 - format_score) * accuracy + format_score * formatting
+    return {
+        "score": score,
+        "accuracy": accuracy,
+        "format": formatting,
+    }
 
 
 def compute_score_from_data_source(
@@ -115,7 +125,7 @@ def compute_score_from_data_source(
     use_boxed: bool = False,
     format_score: float = 0.5,
     **_: dict,
-) -> float:
+) -> dict[str, float]:
     """Adapter for custom_reward_function configs that expect default signature."""
 
     return compute_score(solution_str, ground_truth, use_boxed=use_boxed, format_score=format_score)
