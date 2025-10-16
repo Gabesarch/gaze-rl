@@ -135,6 +135,7 @@ def generate_config_from_args(args: argparse.Namespace) -> ModelMergerConfig:
         "hf_model_config_path": os.path.join(args.local_dir, "huggingface"),
         "use_cpu_initialization": args.use_cpu_initialization,
     }
+    print("local_dir", args.local_dir)
 
     if args.operation == "merge":
         config = ModelMergerConfig(

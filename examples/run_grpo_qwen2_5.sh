@@ -2,9 +2,9 @@
 #SBATCH --job-name=verl_grpo_qwen2_5
 #SBATCH --nodes=1 
 #SBATCH --mem=900G
-#SBATCH --cpus-per-task=64
+#SBATCH --cpus-per-task=96
 #SBATCH --gres=gpu:8
-#SBATCH --time=12:00:00
+#SBATCH --time=48:00:00
 #SBATCH --partition=pli-c
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
@@ -24,11 +24,81 @@ DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
-MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
-SAVE_ROOT="$ROOT_PATH"
+ALGORITHM_TAG="GRPO"
 
-TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
-VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+DATE_TIME=$(date +%Y%m%d_%H%M%S)
+
+MODE="chartocr-baseqwen2_5vl7b"
+MODE="chartocr-qwen3vl235b-distilled-qwen2_5vl7b"
+# MODE="chartocr-intervl25235b-distilled-qwen2_5vl7b"
+# MODE="chartocr-direct-answer-sft-qwen2_5vl7b"
+
+if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
+
+  MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
+
+  DATE_TIME="20251008_204053"
+
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_${DATE_TIME}"
+
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+
+elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
+
+  DATE_TIME=$(date +%Y%m%d_%H%M%S)
+
+  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-528" # 2 epochs
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
+  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-264" # 1 epochs
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_epoch1_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
+  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-1056" # 4 epochs
+  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-1320" # 5 epochs
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_epoch5_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
+  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-1584" # 6 epochs
+  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-2112" # 8 epochs
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
+  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-2640" # 10 epochs
+
+  # date time
+  
+  # DATE_TIME="20251008_205102"
+  
+
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+
+# intervl25235b distilled
+elif [ "$MODE" == "chartocr-intervl25235b-distilled-qwen2_5vl7b" ]; then
+
+  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_InternVL3_5_Chart_and_OCR_20251006_172538_20251008_103942_J9hU99O0_lr1e-6_wd0.01_bs32_epochs10/checkpoint-538" # 2 epochs
+
+  # date time
+  DATE_TIME=$(date +%Y%m%d_%H%M%S)
+  DATE_TIME="20251009_025237"
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_intervl25235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
+
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+
+# direct answer sft
+elif [ "$MODE" == "chartocr-direct-answer-sft-qwen2_5vl7b" ]; then
+
+  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_allsamples_chartocr_sft_direct_answer_train_20251003_172311_G1txm4ay_lr1e-6_wd0.01_bs32_epochs10/checkpoint-626" # 2 epochs
+
+  # date time
+  DATE_TIME=$(date +%Y%m%d_%H%M%S)
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_direct_answer_${DATE_TIME}"
+
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+
+  SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_nothinking.txt"
+  REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match_nothinking.py"
+
+fi
+
+SAVE_ROOT="$ROOT_PATH"
 
 # TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.debug.jsonl"
 # VAL_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.debug.jsonl"
@@ -61,13 +131,17 @@ export NCCL_P2P_LEVEL=NVL     # prefer NVLink over PCIe
 export NCCL_IB_DISABLE=1      # no network for single-node
 export NCCL_NVLS_ENABLE=0     # no NVSwitch on this box
 
+# sets dynamic batch size based on total tokens
+# decrease this if you are getting OOM errors
+MAX_TOKENS_DYNAMIC_BSZ=32768
+
 ### RUNTIME PARAMETERS
 
 # Data Processing Parameters
-# TRAIN_BATCH_SIZE=512
-TRAIN_BATCH_SIZE=128
-MAX_PROMPT_LENGTH=8192
-MAX_RESPONSE_LENGTH=8192
+TRAIN_BATCH_SIZE=256
+# TRAIN_BATCH_SIZE=128
+MAX_PROMPT_LENGTH=16384
+MAX_RESPONSE_LENGTH=$((1024 * 8))
 FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
 IMAGE_KEY='images'
@@ -78,18 +152,22 @@ PROMPT_KEY='prompt'
 
 # Actor Training Parameters
 ACTOR_LR=1e-6
+ACTOR_LR_WARMUP_STEPS=20
 ACTOR_PPO_MINI_BATCH_SIZE=128
-ACTOR_PPO_MICRO_BATCH_SIZE_PER_GPU=8
+ACTOR_USE_DYNAMIC_BSZ=True
+ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 ACTOR_USE_KL_LOSS=True
 ACTOR_KL_LOSS_COEF=0.01
 ACTOR_KL_LOSS_TYPE='low_var_kl'
 ACTOR_ENTROPY_COEFF=0
 ACTOR_USE_FSDP_PARAM_OFFLOAD=False
 ACTOR_FSDP_CONFIG_PARAM_OFFLOAD=False
-ACTOR_STRATEGY="fsdp2"
+ACTOR_STRATEGY="fsdp"
+FREEZE_VISION_TOWER=False
 
 # Actor Rollout Parameters
-ACTOR_ROLLOUT_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU=8
+ACTOR_ROLLOUT_USE_DYNAMIC_BSZ=True
+ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 ACTOR_ROLLOUT_TENSOR_MODEL_PARALLEL_SIZE=1
 ACTOR_ROLLOUT_NAME=vllm
 ACTOR_ROLLOUT_GPU_MEMORY_UTILIZATION=0.7
@@ -99,22 +177,34 @@ ACTOR_ROLLOUT_FREE_CACHE_ENGINE=True
 ACTOR_ROLLOUT_N=8
 MAX_NUM_BATCHED_TOKENS=8192 # max number of tokens in a batch
 MAX_NUM_SEQS=1024 # max number of sequences for rollouts
+ACTOR_ROLLOUT_TEMPERATURE=1.0
+ACTOR_ROLLOUT_TOP_P=1.0
+ACTOR_ROLLOUT_TOP_K=-1
 
 # Actor Reference Model Parameters
-ACTOR_REF_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU=20
+ACTOR_REF_USE_DYNAMIC_BSZ=True
+ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 ACTOR_REF_FSDP_CONFIG_PARAM_OFFLOAD=True
 
 # Critic Parameters
+CRITIC_USE_DYNAMIC_BSZ=True
+CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+CRITIC_FORWARD_MICRO_BATCH_SIZE_PER_GPU=16
 CRITIC_WARMUP=0
+
+# Reward Model Parameters
+REWARD_USE_DYNAMIC_BSZ=True
+REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+FORMAT_SCORE=0.2
 
 # Trainer Parameters
 TRAINER_PROJECT_NAME='verl'
-TRAINER_EXPERIMENT_NAME='qwen2_5_vl_7b_train_chartocr'
-TRAINER_SAVE_FREQ=20
-TRAINER_TEST_FREQ=5
+NUM_VAL_GENERATIONS=16
+TRAINER_SAVE_FREQ=40
+TRAINER_TEST_FREQ=40
 TRAINER_TOTAL_EPOCHS=10
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
-
 
 # print nodelist of current job
 squeue -u "${SLURM_JOB_USER:-$USER}"
@@ -134,34 +224,46 @@ python3 -m verl.trainer.main_ppo \
     data.system_prompt=$SYSTEM_PROMPT \
     actor_rollout_ref.model.path=$MODEL_PATH \
     actor_rollout_ref.actor.optim.lr=$ACTOR_LR \
+    actor_rollout_ref.actor.optim.lr_warmup_steps=$ACTOR_LR_WARMUP_STEPS \
     actor_rollout_ref.model.use_remove_padding=True \
     actor_rollout_ref.actor.ppo_mini_batch_size=$ACTOR_PPO_MINI_BATCH_SIZE \
-    actor_rollout_ref.actor.ppo_micro_batch_size_per_gpu=$ACTOR_PPO_MICRO_BATCH_SIZE_PER_GPU \
+    actor_rollout_ref.actor.use_dynamic_bsz=$ACTOR_USE_DYNAMIC_BSZ \
+    actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU \
     actor_rollout_ref.actor.use_kl_loss=$ACTOR_USE_KL_LOSS \
     actor_rollout_ref.actor.kl_loss_coef=$ACTOR_KL_LOSS_COEF \
     actor_rollout_ref.actor.kl_loss_type=$ACTOR_KL_LOSS_TYPE \
     actor_rollout_ref.actor.entropy_coeff=$ACTOR_ENTROPY_COEFF \
     actor_rollout_ref.actor.strategy=$ACTOR_STRATEGY \
+    actor_rollout_ref.actor.freeze_vision_tower=$FREEZE_VISION_TOWER \
     actor_rollout_ref.model.enable_gradient_checkpointing=True \
     actor_rollout_ref.actor.fsdp_config.param_offload=$ACTOR_USE_FSDP_PARAM_OFFLOAD \
     actor_rollout_ref.actor.fsdp_config.optimizer_offload=$ACTOR_FSDP_CONFIG_PARAM_OFFLOAD \
-    actor_rollout_ref.rollout.log_prob_micro_batch_size_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU \
     actor_rollout_ref.rollout.tensor_model_parallel_size=$ACTOR_ROLLOUT_TENSOR_MODEL_PARALLEL_SIZE \
     actor_rollout_ref.rollout.disable_log_stats=False \
-    +actor_rollout_ref.actor.fsdp_config.model_dtype=bf16 \
+    actor_rollout_ref.actor.fsdp_config.model_dtype=bf16 \
     +actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype=bf16 \
-    +actor_rollout_ref.ref.fsdp_config.model_dtype=bf16 \
-    +critic.model.fsdp_config.model_dtype=bf16 \
+    actor_rollout_ref.ref.fsdp_config.model_dtype=bf16 \
+    critic.model.fsdp_config.model_dtype=bf16 \
     actor_rollout_ref.rollout.name=$ENGINE \
     +actor_rollout_ref.rollout.engine_kwargs.vllm.disable_mm_preprocessor_cache=True \
     actor_rollout_ref.rollout.gpu_memory_utilization=$ACTOR_ROLLOUT_GPU_MEMORY_UTILIZATION \
     actor_rollout_ref.rollout.enable_chunked_prefill=$ACTOR_ROLLOUT_ENABLE_CHUNKED_PREFILL \
     actor_rollout_ref.rollout.enforce_eager=$ACTOR_ROLLOUT_ENFORCE_EAGER \
     actor_rollout_ref.rollout.free_cache_engine=$ACTOR_ROLLOUT_FREE_CACHE_ENGINE \
+    actor_rollout_ref.rollout.temperature=$ACTOR_ROLLOUT_TEMPERATURE \
+    actor_rollout_ref.rollout.top_p=$ACTOR_ROLLOUT_TOP_P \
+    actor_rollout_ref.rollout.top_k=$ACTOR_ROLLOUT_TOP_K \
     actor_rollout_ref.rollout.n=$ACTOR_ROLLOUT_N \
-    actor_rollout_ref.ref.log_prob_micro_batch_size_per_gpu=$ACTOR_REF_LOG_PROB_MICRO_BATCH_SIZE_PER_GPU \
+    actor_rollout_ref.rollout.log_prob_use_dynamic_bsz=$ACTOR_ROLLOUT_USE_DYNAMIC_BSZ \
+    actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
+    actor_rollout_ref.ref.log_prob_use_dynamic_bsz=$ACTOR_REF_USE_DYNAMIC_BSZ \
+    actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=$ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
     actor_rollout_ref.ref.fsdp_config.param_offload=$ACTOR_REF_FSDP_CONFIG_PARAM_OFFLOAD \
     algorithm.use_kl_in_reward=False \
+    critic.use_dynamic_bsz=$CRITIC_USE_DYNAMIC_BSZ \
+    critic.ppo_max_token_len_per_gpu=$CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU \
+    critic.forward_max_token_len_per_gpu=$CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU \
+    critic.forward_micro_batch_size_per_gpu=$CRITIC_FORWARD_MICRO_BATCH_SIZE_PER_GPU \
     trainer.critic_warmup=$CRITIC_WARMUP \
     trainer.logger='["console","wandb"]' \
     trainer.project_name=$TRAINER_PROJECT_NAME \
@@ -172,6 +274,9 @@ python3 -m verl.trainer.main_ppo \
     trainer.test_freq=$TRAINER_TEST_FREQ \
     trainer.default_local_dir=$DEFAULT_LOCAL_DIR \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
+    trainer.log_val_generations=$NUM_VAL_GENERATIONS \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
-    +custom_reward_function.reward_kwargs.format_score=0.5 $@
+    reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \
+    reward_model.forward_max_token_len_per_gpu=$REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU \
+    +custom_reward_function.reward_kwargs.format_score=$FORMAT_SCORE $@
