@@ -1,10 +1,10 @@
 #!/bin/bash
 #SBATCH --job-name=verl_grpo_qwen2_5
 #SBATCH --nodes=1 
-#SBATCH --mem=900G
+#SBATCH --mem=918G
 #SBATCH --cpus-per-task=96
 #SBATCH --gres=gpu:8
-#SBATCH --time=48:00:00
+#SBATCH --time=24:00:00
 #SBATCH --partition=pli-c
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
@@ -24,6 +24,13 @@ DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
+# ALGORITHM_TAG="DAPO_w_dynamic_sampling"
+# ALGORITHM_TAG="DAPO_wo_overlong_penalty"
+# ALGORITHM_TAG="DAPO_off_policy_k4"
+# ALGORITHM_TAG="GSPO"
+# ALGORITHM_TAG="DAPO_freeze_vision_tower"
+# ALGORITHM_TAG="DAPO_lr5e-7"
+# ALGORITHM_TAG="DAPO_lr5e-6"
 ALGORITHM_TAG="DAPO"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
@@ -36,8 +43,6 @@ MODE="chartocr-qwen3vl235b-distilled-qwen2_5vl7b"
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
-
-  DATE_TIME="20251008_204053"
 
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_${DATE_TIME}"
 
@@ -131,6 +136,15 @@ export NCCL_P2P_LEVEL=NVL     # prefer NVLink over PCIe
 export NCCL_IB_DISABLE=1      # no network for single-node
 export NCCL_NVLS_ENABLE=0     # no NVSwitch on this box
 
+# export VLLM_ALLREDUCE_USE_SYMM_MEM=0
+
+# # debugging
+# export HYDRA_FULL_ERROR=1
+# export VLLM_LOGGING_LEVEL=DEBUG
+# export CUDA_LAUNCH_BLOCKING=1
+# export NCCL_DEBUG=TRACE
+# export VLLM_TRACE_FUNCTION=1
+
 # sets dynamic batch size based on total tokens
 # decrease this if you are getting OOM errors
 MAX_TOKENS_DYNAMIC_BSZ=32768
@@ -139,23 +153,37 @@ MAX_TOKENS_DYNAMIC_BSZ=32768
 
 # Data Processing Parameters
 TRAIN_BATCH_SIZE=256
-# TRAIN_BATCH_SIZE=128
+# TRAIN_BATCH_SIZE=1024 # off-policy 8
+# TRAIN_BATCH_SIZE=512 # off-policy 4
+# TRAIN_BATCH_SIZE=384 # off-policy 3
 MAX_PROMPT_LENGTH=16384
 MAX_RESPONSE_LENGTH=$((1024 * 10))
-FILTER_OVERLONG_PROMPTS=True
+# MAX_RESPONSE_LENGTH=$((1024 * 8))
+FILTER_OVERLONG_PROMPTS=False
 TRUNCATION='error'
 IMAGE_KEY='images'
 PROMPT_KEY='prompt'
+
 ENABLE_OVERLONG_BUFFER=True
 OVERLONG_BUFFER_LEN=$((1024 * 2))
 OVERLONG_PENALTY_FACTOR=1.0
+
+TRAIN_PROMPT_BSZ=$TRAIN_BATCH_SIZE
+
+# ENABLE_FILTER_GROUPS=True
+# GEN_PROMPT_BSZ=$((TRAIN_PROMPT_BSZ * 2))
+ENABLE_FILTER_GROUPS=False
+GEN_PROMPT_BSZ=$TRAIN_PROMPT_BSZ
+FILTER_GROUPS_METRICS=accuracy
+MAX_NUM_GEN_BATCHES=5
 
 # Model Configuration
 # MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
 
 # Actor Training Parameters
 ACTOR_LR=1e-6
-ACTOR_LR_WARMUP_STEPS=20
+# ACTOR_LR=5e-7
+# ACTOR_LR=5e-6
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -176,12 +204,24 @@ KL_COEF=0
 ACTOR_USE_FSDP_PARAM_OFFLOAD=False
 ACTOR_FSDP_CONFIG_PARAM_OFFLOAD=False
 ACTOR_STRATEGY="fsdp"
+
+# freeze vision tower
 FREEZE_VISION_TOWER=False
-CLIP_RATIO_LOW=0.2
-CLIP_RATIO_HIGH=0.28 
+
 CLIP_RATIO_C=10.0
+# DAPO
 LOSS_AGG_MODE="token-mean"
 ADV_ESTIMATOR=grpo
+LOSS_MODE=vanilla
+CLIP_RATIO_LOW=0.2
+CLIP_RATIO_HIGH=0.28 
+
+# # GSPO
+# ADV_ESTIMATOR=grpo
+# LOSS_MODE=gspo
+# LOSS_AGG_MODE="seq-mean-token-mean"
+# CLIP_RATIO_LOW=0.0003 # as recommended by the paper, see Sec. 5.1
+# CLIP_RATIO_HIGH=0.0004 # as recommended by the paper, see Sec. 5.1
 
 # Actor Rollout Parameters
 ACTOR_ROLLOUT_USE_DYNAMIC_BSZ=True
@@ -189,12 +229,15 @@ ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 ACTOR_ROLLOUT_TENSOR_MODEL_PARALLEL_SIZE=1
 ACTOR_ROLLOUT_NAME=vllm
 ACTOR_ROLLOUT_GPU_MEMORY_UTILIZATION=0.7
+ACTOR_ROLLOUT_ENABLE_PREFIX_CACHING=True
 ACTOR_ROLLOUT_ENABLE_CHUNKED_PREFILL=False
-ACTOR_ROLLOUT_ENFORCE_EAGER=False
+ACTOR_ROLLOUT_ENFORCE_EAGER=False # True saves memory but is slower (slightly)
 ACTOR_ROLLOUT_FREE_CACHE_ENGINE=True
 ACTOR_ROLLOUT_N=8
-# MAX_NUM_BATCHED_TOKENS=8192 # max number of tokens in a batch
-# MAX_NUM_SEQS=1024 # max number of sequences for rollouts
+MAX_NUM_BATCHED_TOKENS=8192 # max number of tokens in a batch
+# MAX_NUM_BATCHED_TOKENS=2048 # max number of tokens in a batch
+MAX_NUM_SEQS=1024 # max number of sequences for rollouts
+# MAX_NUM_SEQS=512 # max number of sequences for rollouts
 ACTOR_ROLLOUT_TEMPERATURE=1.0
 ACTOR_ROLLOUT_TEMPERATURE_VAL=0.7
 ACTOR_ROLLOUT_TOP_P=1.0
@@ -220,21 +263,35 @@ FORMAT_SCORE=0.2
 # Trainer Parameters
 TRAINER_PROJECT_NAME='verl'
 NUM_VAL_GENERATIONS=16
+
+# off policy 2
 TRAINER_SAVE_FREQ=40
 TRAINER_TEST_FREQ=40
+ACTOR_LR_WARMUP_STEPS=10
+
+# # off-policy 4
+# TRAINER_SAVE_FREQ=20
+# TRAINER_TEST_FREQ=20
+# ACTOR_LR_WARMUP_STEPS=5
+
 TRAINER_TOTAL_EPOCHS=10
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 
 # print nodelist of current job
 squeue -u "${SLURM_JOB_USER:-$USER}"
 
-python3 -m verl.trainer.main_ppo \
+# python3 -m verl.trainer.main_ppo \
+python3 -m recipe.dapo.main_dapo \
     algorithm.adv_estimator=$ADV_ESTIMATOR \
     algorithm.use_kl_in_reward=${USE_KL_IN_REWARD} \
     algorithm.kl_ctrl.kl_coef=${KL_COEF} \
+    algorithm.filter_groups.enable=${ENABLE_FILTER_GROUPS} \
+    algorithm.filter_groups.max_num_gen_batches=${MAX_NUM_GEN_BATCHES} \
+    algorithm.filter_groups.metric=${FILTER_GROUPS_METRICS} \
     data.train_files=$TRAIN_FILES \
     data.val_files=$VAL_FILES \
     data.train_batch_size=$TRAIN_BATCH_SIZE \
+    data.gen_batch_size=${GEN_PROMPT_BSZ} \
     data.max_prompt_length=$MAX_PROMPT_LENGTH \
     data.max_response_length=$MAX_RESPONSE_LENGTH \
     data.filter_overlong_prompts=$FILTER_OVERLONG_PROMPTS \
@@ -250,6 +307,7 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.actor.ppo_mini_batch_size=$ACTOR_PPO_MINI_BATCH_SIZE \
     actor_rollout_ref.actor.use_dynamic_bsz=$ACTOR_USE_DYNAMIC_BSZ \
     actor_rollout_ref.actor.loss_agg_mode=${LOSS_AGG_MODE} \
+    actor_rollout_ref.actor.policy_loss.loss_mode=${LOSS_MODE} \
     actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU \
     actor_rollout_ref.actor.use_kl_loss=$ACTOR_USE_KL_LOSS \
     actor_rollout_ref.actor.kl_loss_coef=$ACTOR_KL_LOSS_COEF \
@@ -272,6 +330,9 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.rollout.name=$ENGINE \
     +actor_rollout_ref.rollout.engine_kwargs.vllm.disable_mm_preprocessor_cache=True \
     actor_rollout_ref.rollout.gpu_memory_utilization=$ACTOR_ROLLOUT_GPU_MEMORY_UTILIZATION \
+    actor_rollout_ref.rollout.enable_prefix_caching=$ACTOR_ROLLOUT_ENABLE_PREFIX_CACHING \
+    actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
+    actor_rollout_ref.rollout.max_num_seqs=$MAX_NUM_SEQS \
     actor_rollout_ref.rollout.enable_chunked_prefill=$ACTOR_ROLLOUT_ENABLE_CHUNKED_PREFILL \
     actor_rollout_ref.rollout.enforce_eager=$ACTOR_ROLLOUT_ENFORCE_EAGER \
     actor_rollout_ref.rollout.free_cache_engine=$ACTOR_ROLLOUT_FREE_CACHE_ENGINE \
@@ -282,17 +343,17 @@ python3 -m verl.trainer.main_ppo \
     actor_rollout_ref.rollout.val_kwargs.temperature=${ACTOR_ROLLOUT_TEMPERATURE_VAL} \
     actor_rollout_ref.rollout.val_kwargs.top_p=${ACTOR_ROLLOUT_TOP_P} \
     actor_rollout_ref.rollout.val_kwargs.top_k=${ACTOR_ROLLOUT_TOP_K} \
+    actor_rollout_ref.rollout.val_kwargs.do_sample=True \
+    actor_rollout_ref.rollout.val_kwargs.n=1 \
     actor_rollout_ref.rollout.log_prob_use_dynamic_bsz=$ACTOR_ROLLOUT_USE_DYNAMIC_BSZ \
     actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
     actor_rollout_ref.ref.log_prob_use_dynamic_bsz=$ACTOR_REF_USE_DYNAMIC_BSZ \
     actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=$ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
     actor_rollout_ref.ref.fsdp_config.param_offload=$ACTOR_REF_FSDP_CONFIG_PARAM_OFFLOAD \
     reward_model.reward_manager=dapo \
-    +reward_model.reward_kwargs.overlong_buffer_cfg.enable=${ENABLE_OVERLONG_BUFFER} \
-    +reward_model.reward_kwargs.overlong_buffer_cfg.len=${OVERLONG_BUFFER_LEN} \
-    +reward_model.reward_kwargs.overlong_buffer_cfg.penalty_factor=${OVERLONG_PENALTY_FACTOR} \
-    +reward_model.reward_kwargs.overlong_buffer_cfg.log=False \
-    +reward_model.reward_kwargs.max_resp_len=${MAX_RESPONSE_LENGTH} \
+    reward_model.overlong_buffer.enable=${ENABLE_OVERLONG_BUFFER} \
+    reward_model.overlong_buffer.len=${OVERLONG_BUFFER_LEN} \
+    reward_model.overlong_buffer.penalty_factor=${OVERLONG_PENALTY_FACTOR} \
     critic.use_dynamic_bsz=$CRITIC_USE_DYNAMIC_BSZ \
     critic.ppo_max_token_len_per_gpu=$CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU \
     critic.forward_max_token_len_per_gpu=$CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU \
@@ -313,3 +374,10 @@ python3 -m verl.trainer.main_ppo \
     reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \
     reward_model.forward_max_token_len_per_gpu=$REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU \
     +custom_reward_function.reward_kwargs.format_score=$FORMAT_SCORE $@
+
+    # reward_model.reward_manager=dapo \
+    # reward_model.reward_kwargs.overlong_buffer_cfg.enable=${ENABLE_OVERLONG_BUFFER} \
+    # reward_model.reward_kwargs.overlong_buffer_cfg.len=${OVERLONG_BUFFER_LEN} \
+    # reward_model.reward_kwargs.overlong_buffer_cfg.penalty_factor=${OVERLONG_PENALTY_FACTOR} \
+    # reward_model.reward_kwargs.overlong_buffer_cfg.log=False \
+    # reward_model.reward_kwargs.max_resp_len=${MAX_RESPONSE_LENGTH} \

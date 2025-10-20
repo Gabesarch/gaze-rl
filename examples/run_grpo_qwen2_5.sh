@@ -138,10 +138,11 @@ MAX_TOKENS_DYNAMIC_BSZ=32768
 ### RUNTIME PARAMETERS
 
 # Data Processing Parameters
-TRAIN_BATCH_SIZE=256
+# TRAIN_BATCH_SIZE=256
+TRAIN_BATCH_SIZE=512
 # TRAIN_BATCH_SIZE=128
 MAX_PROMPT_LENGTH=16384
-MAX_RESPONSE_LENGTH=$((1024 * 8))
+MAX_RESPONSE_LENGTH=$((1024 * 10))
 FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
 IMAGE_KEY='images'
@@ -152,7 +153,7 @@ PROMPT_KEY='prompt'
 
 # Actor Training Parameters
 ACTOR_LR=1e-6
-ACTOR_LR_WARMUP_STEPS=20
+ACTOR_LR_WARMUP_STEPS=10
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -216,7 +217,7 @@ python3 -m verl.trainer.main_ppo \
     data.train_batch_size=$TRAIN_BATCH_SIZE \
     data.max_prompt_length=$MAX_PROMPT_LENGTH \
     data.max_response_length=$MAX_RESPONSE_LENGTH \
-    data.filter_overlong_prompts=True \
+    data.filter_overlong_prompts=False \
     data.truncation=$TRUNCATION \
     data.image_key=$IMAGE_KEY \
     data.prompt_key=$PROMPT_KEY \
