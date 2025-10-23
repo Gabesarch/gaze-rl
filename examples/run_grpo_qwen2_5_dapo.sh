@@ -4,7 +4,7 @@
 #SBATCH --mem=918G
 #SBATCH --cpus-per-task=96
 #SBATCH --gres=gpu:8
-#SBATCH --time=24:00:00
+#SBATCH --time=48:00:00
 #SBATCH --partition=pli-c
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
@@ -24,13 +24,6 @@ DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
-# ALGORITHM_TAG="DAPO_w_dynamic_sampling"
-# ALGORITHM_TAG="DAPO_wo_overlong_penalty"
-# ALGORITHM_TAG="DAPO_off_policy_k4"
-# ALGORITHM_TAG="GSPO"
-# ALGORITHM_TAG="DAPO_freeze_vision_tower"
-# ALGORITHM_TAG="DAPO_lr5e-7"
-# ALGORITHM_TAG="DAPO_lr5e-6"
 ALGORITHM_TAG="DAPO"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
@@ -53,22 +46,8 @@ elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
   DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
-  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-528" # 2 epochs
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
-
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-264" # 1 epochs
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_epoch1_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-1056" # 4 epochs
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-1320" # 5 epochs
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_epoch1_epoch5_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-1584" # 6 epochs
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-2112" # 8 epochs
-  # TRAINER_EXPERIMENT_NAME="qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-2640" # 10 epochs
-
-  # date time
-  
-  # DATE_TIME="20251008_205102"
+  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251022_125559_20251023_100529_3Z7yqt1g_lr7e-6_wd0.01_bs32_epochs10/checkpoint-530" # 2 epoch
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_epoch1_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
 
   TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
   VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
@@ -80,7 +59,6 @@ elif [ "$MODE" == "chartocr-intervl25235b-distilled-qwen2_5vl7b" ]; then
 
   # date time
   DATE_TIME=$(date +%Y%m%d_%H%M%S)
-  DATE_TIME="20251009_025237"
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_intervl25235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
 
   TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
@@ -181,9 +159,10 @@ MAX_NUM_GEN_BATCHES=5
 # MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
 
 # Actor Training Parameters
-ACTOR_LR=1e-6
+# ACTOR_LR=1e-6
 # ACTOR_LR=5e-7
-# ACTOR_LR=5e-6
+ACTOR_LR=7e-6
+# ACTOR_LR=1e-5
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -267,7 +246,7 @@ NUM_VAL_GENERATIONS=16
 # off policy 2
 TRAINER_SAVE_FREQ=40
 TRAINER_TEST_FREQ=40
-ACTOR_LR_WARMUP_STEPS=10
+ACTOR_LR_WARMUP_STEPS=20
 
 # # off-policy 4
 # TRAINER_SAVE_FREQ=20
