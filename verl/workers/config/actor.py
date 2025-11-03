@@ -105,6 +105,7 @@ class ActorConfig(BaseConfig):
     policy_loss: PolicyLossConfig = field(default_factory=PolicyLossConfig)
     clip_ratio_c: float = 3.0
     loss_agg_mode: str = "token-mean"
+    dtype: str = "bfloat16"
     entropy_coeff: float = 0
     tis_imp_ratio_cap: float = -1
     use_kl_loss: bool = False
@@ -147,6 +148,9 @@ class ActorConfig(BaseConfig):
         ]
         if self.loss_agg_mode not in valid_loss_agg_modes:
             raise ValueError(f"Invalid loss_agg_mode: {self.loss_agg_mode}")
+
+        if self.dtype not in {"float16", "float32", "bfloat16"}:
+            raise ValueError("actor.dtype must be one of ['float16', 'float32', 'bfloat16']")
 
     def validate(self, n_gpus: int, train_batch_size: int, model_config: dict = None):
         """Validate actor configuration with runtime parameters."""

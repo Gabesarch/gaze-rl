@@ -25,6 +25,8 @@ _target_: verl.workers.config.FSDPActorConfig
 # TODO(haibin.lin): switch to fsdp2
 strategy: fsdp
 
+dtype: bfloat16
+
 # Gradient clipping for actor updates, specific to the strategy.
 grad_clip: 1.0
 
