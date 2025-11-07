@@ -24,12 +24,12 @@ DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
-ALGORITHM_TAG="DAPO_distillepoch2"
+ALGORITHM_TAG="DAPO"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
 MODE="chartocr-baseqwen2_5vl7b"
-MODE="chartocr-qwen3vl235b-distilled-qwen2_5vl7b"
+# MODE="chartocr-qwen3vl235b-distilled-qwen2_5vl7b"
 # MODE="chartocr-intervl25235b-distilled-qwen2_5vl7b"
 # MODE="chartocr-direct-answer-sft-qwen2_5vl7b"
 
@@ -131,7 +131,8 @@ export NCCL_NVLS_ENABLE=0     # no NVSwitch on this box
 # export VLLM_TRACE_FUNCTION=1
 
 # DTYPE="bf16"
-DTYPE="bfloat16"
+# DTYPE="bfloat16"
+DTYPE="float16"
 
 # sets dynamic batch size based on total tokens
 # decrease this if you are getting OOM errors
@@ -169,7 +170,8 @@ MAX_NUM_GEN_BATCHES=5
 # MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
 
 # Actor Training Parameters
-ACTOR_LR=5e-6 # best LR for qwen3vl distilled
+# ACTOR_LR=5e-6 # best LR for qwen3vl distilled
+ACTOR_LR=2e-6 # best LR for qwen3vl distilled
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -253,13 +255,14 @@ NUM_VAL_GENERATIONS=16
 # off policy 2
 TRAINER_SAVE_FREQ=40
 TRAINER_TEST_FREQ=40
-ACTOR_LR_WARMUP_STEPS=20
+ACTOR_LR_WARMUP_STEPS=40
 
 # # off-policy 4
 # TRAINER_SAVE_FREQ=20
 # TRAINER_TEST_FREQ=20
 # ACTOR_LR_WARMUP_STEPS=5
 
+TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=10
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 
@@ -310,10 +313,6 @@ python3 -m recipe.dapo.main_dapo \
     actor_rollout_ref.actor.fsdp_config.optimizer_offload=$ACTOR_FSDP_CONFIG_PARAM_OFFLOAD \
     actor_rollout_ref.rollout.tensor_model_parallel_size=$ACTOR_ROLLOUT_TENSOR_MODEL_PARALLEL_SIZE \
     actor_rollout_ref.rollout.disable_log_stats=False \
-    actor_rollout_ref.actor.fsdp_config.model_dtype=$DTYPE \
-    +actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype=$DTYPE \
-    actor_rollout_ref.ref.fsdp_config.model_dtype=$DTYPE \
-    critic.model.fsdp_config.model_dtype=$DTYPE \
     actor_rollout_ref.actor.dtype=$DTYPE \
     actor_rollout_ref.rollout.dtype=$DTYPE \
     actor_rollout_ref.rollout.name=$ENGINE \
@@ -357,6 +356,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.test_freq=$TRAINER_TEST_FREQ \
     trainer.default_local_dir=$DEFAULT_LOCAL_DIR \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
+    trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
@@ -370,3 +370,8 @@ python3 -m recipe.dapo.main_dapo \
     # reward_model.reward_kwargs.overlong_buffer_cfg.penalty_factor=${OVERLONG_PENALTY_FACTOR} \
     # reward_model.reward_kwargs.overlong_buffer_cfg.log=False \
     # reward_model.reward_kwargs.max_resp_len=${MAX_RESPONSE_LENGTH} \
+
+    # actor_rollout_ref.actor.fsdp_config.model_dtype=$DTYPE \
+    # +actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype=$DTYPE \
+    # actor_rollout_ref.ref.fsdp_config.model_dtype=$DTYPE \
+    # critic.model.fsdp_config.model_dtype=$DTYPE \

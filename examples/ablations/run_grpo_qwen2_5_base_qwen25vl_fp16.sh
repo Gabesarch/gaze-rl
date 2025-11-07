@@ -4,7 +4,7 @@
 #SBATCH --mem=918G
 #SBATCH --cpus-per-task=96
 #SBATCH --gres=gpu:8
-#SBATCH --time=24:00:00
+#SBATCH --time=48:00:00
 #SBATCH --partition=pli-c
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
@@ -34,7 +34,7 @@ SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 # ALGORITHM_TAG="DAPO_lr1e-5"
 # ALGORITHM_TAG="DAPO_lr2e-6"
 # ALGORITHM_TAG="DAPO_lr7e-6"
-ALGORITHM_TAG="DAPO_fp16_bf16mixed"
+ALGORITHM_TAG="DAPO_fp16"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
@@ -46,6 +46,8 @@ MODE="chartocr-baseqwen2_5vl7b"
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
   # DATE_TIME="20251023_132919"
+  # DATE_TIME="20251104_103247"
+  # DATE_TIME="20251105_113837"
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
@@ -63,6 +65,10 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_${DATE_TIME}"
   TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
   VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
@@ -185,7 +191,9 @@ MAX_NUM_GEN_BATCHES=5
 # MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
 
 # Actor Training Parameters
-ACTOR_LR=5e-6 # best LR for qwen3vl distilled
+# ACTOR_LR=5e-6 # best LR for qwen3vl distilled
+# ACTOR_LR=5e-7 # best LR for qwen3vl distilled
+ACTOR_LR=2e-6 # best LR for qwen3vl distilled
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -269,13 +277,14 @@ NUM_VAL_GENERATIONS=16
 # off policy 2
 TRAINER_SAVE_FREQ=40
 TRAINER_TEST_FREQ=40
-ACTOR_LR_WARMUP_STEPS=20
+ACTOR_LR_WARMUP_STEPS=40
 
 # # off-policy 4
 # TRAINER_SAVE_FREQ=20
 # TRAINER_TEST_FREQ=20
 # ACTOR_LR_WARMUP_STEPS=5
 
+TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=1
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 
@@ -326,10 +335,6 @@ python3 -m recipe.dapo.main_dapo \
     actor_rollout_ref.actor.fsdp_config.optimizer_offload=$ACTOR_FSDP_CONFIG_PARAM_OFFLOAD \
     actor_rollout_ref.rollout.tensor_model_parallel_size=$ACTOR_ROLLOUT_TENSOR_MODEL_PARALLEL_SIZE \
     actor_rollout_ref.rollout.disable_log_stats=False \
-    actor_rollout_ref.actor.fsdp_config.model_dtype=bfloat16 \
-    +actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype=bfloat16 \
-    actor_rollout_ref.ref.fsdp_config.model_dtype=bfloat16 \
-    critic.model.fsdp_config.model_dtype=bfloat16 \
     actor_rollout_ref.actor.dtype=$DTYPE \
     actor_rollout_ref.rollout.dtype=$DTYPE \
     actor_rollout_ref.rollout.name=$ENGINE \
@@ -373,6 +378,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.test_freq=$TRAINER_TEST_FREQ \
     trainer.default_local_dir=$DEFAULT_LOCAL_DIR \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
+    trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
