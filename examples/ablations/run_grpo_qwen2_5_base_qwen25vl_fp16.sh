@@ -4,7 +4,7 @@
 #SBATCH --mem=918G
 #SBATCH --cpus-per-task=96
 #SBATCH --gres=gpu:8
-#SBATCH --time=48:00:00
+#SBATCH --time=24:00:00
 #SBATCH --partition=pli-c
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
@@ -48,6 +48,9 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # DATE_TIME="20251023_132919"
   # DATE_TIME="20251104_103247"
   # DATE_TIME="20251105_113837"
+  # DATE_TIME="20251107_095031"
+  # DATE_TIME="20251109_115703"
+  DATE_TIME="20251108_232306"
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
@@ -62,13 +65,13 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD/train_rl.verl.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD/val_rl.verl.jsonl"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_${DATE_TIME}"
-  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
-  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
-  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.filtered.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
@@ -193,7 +196,7 @@ MAX_NUM_GEN_BATCHES=5
 # Actor Training Parameters
 # ACTOR_LR=5e-6 # best LR for qwen3vl distilled
 # ACTOR_LR=5e-7 # best LR for qwen3vl distilled
-ACTOR_LR=2e-6 # best LR for qwen3vl distilled
+ACTOR_LR=1e-6 # best LR for qwen3vl distilled
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -285,7 +288,7 @@ ACTOR_LR_WARMUP_STEPS=40
 # ACTOR_LR_WARMUP_STEPS=5
 
 TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
-TRAINER_TOTAL_EPOCHS=1
+TRAINER_TOTAL_EPOCHS=20
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 
 # print nodelist of current job

@@ -19,12 +19,24 @@ source "./set_paths.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match.py"
+# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match.py"
+# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match_wtolerance.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_unified_wtolerance.py"
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
-ALGORITHM_TAG="DAPO"
+# ALGORITHM_TAG="DAPO_w_dynamic_sampling"
+# ALGORITHM_TAG="DAPO_wo_overlong_penalty"
+# ALGORITHM_TAG="DAPO_off_policy_k4"
+# ALGORITHM_TAG="GSPO"
+# ALGORITHM_TAG="DAPO_freeze_vision_tower"
+# ALGORITHM_TAG="DAPO_lr5e-7"
+# ALGORITHM_TAG="DAPO_lr5e-6"
+# ALGORITHM_TAG="DAPO_lr1e-5"
+# ALGORITHM_TAG="DAPO_lr2e-6"
+# ALGORITHM_TAG="DAPO_lr7e-6"
+ALGORITHM_TAG="DAPO_fp16"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
@@ -35,28 +47,45 @@ MODE="chartocr-baseqwen2_5vl7b"
 
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
+  # DATE_TIME="20251023_132919"
+  # DATE_TIME="20251104_103247"
+  # DATE_TIME="20251105_113837"
+  # DATE_TIME="20251108_232654"
+
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
 
-  TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_10k_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD/val_rl.verl.jsonl"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_FILTERED_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_100k_RL_20251107_075330/Qwen3VL_FILTERING_Chart_and_OCR_HARD_100k_RL_20251107_075330_filters.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
   DATE_TIME=$(date +%Y%m%d_%H%M%S)
-  # DATE_TIME="20251023_132919"
 
-  # MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251022_125559_20251023_100529_3Z7yqt1g_lr7e-6_wd0.01_bs32_epochs10/checkpoint-530" # 2 epoch
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
-  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
-  # VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
+  MODEL_PATH="${ROOT_PATH}/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_20251007_111324_20251008_103825_KVFUDPnw_lr1e-6_wd0.01_bs32_epochs10/checkpoint-264" # 1 epochs
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
 
-  # NEW FILTERED DATA
-  MODEL_PATH="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/checkpoints/sft/qwen2_5_vl_7b_full_sft_Qwen3VL_Chart_and_OCR_HARD_RL_20251031_033646_20251101_091529_YQPFPcvL_lr1e-6_wd0.01_bs32_epochs10/checkpoint-524" # 2 epochs
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl235b_distilled_qwen2_5vl7b_train_chartocr_HARD_${DATE_TIME}"
-  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD/train_rl.verl.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD/val_rl.verl.jsonl"
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
 
 # intervl25235b distilled
 elif [ "$MODE" == "chartocr-intervl25235b-distilled-qwen2_5vl7b" ]; then
@@ -65,6 +94,7 @@ elif [ "$MODE" == "chartocr-intervl25235b-distilled-qwen2_5vl7b" ]; then
 
   # date time
   DATE_TIME=$(date +%Y%m%d_%H%M%S)
+  DATE_TIME="20251009_025237"
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_intervl25235b_distilled_qwen2_5vl7b_train_chartocr_${DATE_TIME}"
 
   TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
@@ -77,7 +107,6 @@ elif [ "$MODE" == "chartocr-direct-answer-sft-qwen2_5vl7b" ]; then
 
   # date time
   DATE_TIME=$(date +%Y%m%d_%H%M%S)
-  DATE_TIME="20251027_014145"
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_direct_answer_${DATE_TIME}"
 
   TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
@@ -130,10 +159,6 @@ export NCCL_NVLS_ENABLE=0     # no NVSwitch on this box
 # export NCCL_DEBUG=TRACE
 # export VLLM_TRACE_FUNCTION=1
 
-# DTYPE="bf16"
-# DTYPE="bfloat16"
-DTYPE="float16"
-
 # sets dynamic batch size based on total tokens
 # decrease this if you are getting OOM errors
 MAX_TOKENS_DYNAMIC_BSZ=32768
@@ -159,6 +184,9 @@ OVERLONG_PENALTY_FACTOR=1.0
 
 TRAIN_PROMPT_BSZ=$TRAIN_BATCH_SIZE
 
+DTYPE="float16"
+# DTYPE="bfloat16"
+
 # ENABLE_FILTER_GROUPS=True
 # GEN_PROMPT_BSZ=$((TRAIN_PROMPT_BSZ * 2))
 ENABLE_FILTER_GROUPS=False
@@ -171,7 +199,8 @@ MAX_NUM_GEN_BATCHES=5
 
 # Actor Training Parameters
 # ACTOR_LR=5e-6 # best LR for qwen3vl distilled
-ACTOR_LR=2e-6 # best LR for qwen3vl distilled
+# ACTOR_LR=5e-7 # best LR for qwen3vl distilled
+ACTOR_LR=1e-6 # best LR for qwen3vl distilled
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -263,7 +292,7 @@ ACTOR_LR_WARMUP_STEPS=40
 # ACTOR_LR_WARMUP_STEPS=5
 
 TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
-TRAINER_TOTAL_EPOCHS=10
+TRAINER_TOTAL_EPOCHS=20
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 
 # print nodelist of current job
@@ -278,8 +307,8 @@ python3 -m recipe.dapo.main_dapo \
     algorithm.filter_groups.max_num_gen_batches=${MAX_NUM_GEN_BATCHES} \
     algorithm.filter_groups.metric=${FILTER_GROUPS_METRICS} \
     data.train_files=$TRAIN_FILES \
-    data.shuffle=True \
     data.val_files=$VAL_FILES \
+    data.shuffle=True \
     data.train_batch_size=$TRAIN_BATCH_SIZE \
     data.gen_batch_size=${GEN_PROMPT_BSZ} \
     data.max_prompt_length=$MAX_PROMPT_LENGTH \
@@ -370,8 +399,3 @@ python3 -m recipe.dapo.main_dapo \
     # reward_model.reward_kwargs.overlong_buffer_cfg.penalty_factor=${OVERLONG_PENALTY_FACTOR} \
     # reward_model.reward_kwargs.overlong_buffer_cfg.log=False \
     # reward_model.reward_kwargs.max_resp_len=${MAX_RESPONSE_LENGTH} \
-
-    # actor_rollout_ref.actor.fsdp_config.model_dtype=$DTYPE \
-    # +actor_rollout_ref.actor.fsdp_config.mixed_precision.param_dtype=$DTYPE \
-    # actor_rollout_ref.ref.fsdp_config.model_dtype=$DTYPE \
-    # critic.model.fsdp_config.model_dtype=$DTYPE \
