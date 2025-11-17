@@ -15,6 +15,7 @@
 # limitations under the License.
 
 import copy
+import json
 import logging
 import os
 import re
@@ -34,29 +35,67 @@ from verl.utils.model import compute_position_id_with_mask
 logger = logging.getLogger(__name__)
 
 
-_TASK_TYPE_BY_SOURCE = {
+# Task-type routing is keyed off per-sample metadata because the new datasets
+# share a single `data_source`. We therefore rely on the sample ID format to
+# distinguish between counting/grounding/clicking/search tasks. Extend these
+# maps whenever a new dataset is added.
+_TASK_TYPE_BY_ID_PREFIX = {
+    "tallyqa": "counting",
+    "oodvqa": "counting",
+    "pixmo": "counting",
+    "multihop": "counting",
+    "objects365": "grounding",
     "refcocog": "grounding",
     "aerialvg": "grounding",
-    "osatlas": "clicking",
-    "visionprobe": "search",
+    "groundui": "clicking",
+    "mobile": "clicking",
+    "desktop": "clicking",
+    "web": "clicking",
     "pixelreasoner": "search",
+    "visual": "search",
+    "visionprobe": "search",
 }
 
 _TASK_TYPE_BY_IMAGE_PREFIX = {
     "tallyqa": "counting",
     "oodvqa": "counting",
-    "objects365": "counting",
+    "objects365": "grounding",
     "groundui": "clicking",
+    "pixelreasoner": "search",
 }
 
 
-def infer_task_type(data_source: Optional[str], extra_info: Optional[dict]) -> str:
+def infer_task_type(
+    data_source: Optional[str],
+    extra_info: Optional[dict],
+    reward_model: Optional[dict],
+) -> str:
     """Infer task type for routing reward functions."""
     if extra_info is None:
         extra_info = {}
-    data_source = (data_source or "").lower()
-    if data_source in _TASK_TYPE_BY_SOURCE:
-        return _TASK_TYPE_BY_SOURCE[data_source]
+
+    sample_id = (extra_info.get("id") or "").lower()
+    if sample_id:
+        if "_grounding_" in sample_id:
+            return "grounding"
+        if "_counting_" in sample_id:
+            return "counting"
+        if sample_id.startswith("visual_probe"):
+            return "search"
+        prefix = sample_id.split("_")[0]
+        if prefix in _TASK_TYPE_BY_ID_PREFIX:
+            return _TASK_TYPE_BY_ID_PREFIX[prefix]
+
+    ground_truth = ""
+    if reward_model and isinstance(reward_model, dict):
+        ground_truth = reward_model.get("ground_truth") or ""
+    if not isinstance(ground_truth, str):
+        try:
+            ground_truth = json.dumps(ground_truth)
+        except Exception:
+            ground_truth = str(ground_truth)
+    if "bbox_2d" in ground_truth:
+        return "grounding"
 
     images = extra_info.get("images") if isinstance(extra_info, dict) else None
     if images:
@@ -66,8 +105,6 @@ def infer_task_type(data_source: Optional[str], extra_info: Optional[dict]) -> s
             return _TASK_TYPE_BY_IMAGE_PREFIX[prefix]
 
     question = (extra_info.get("question") or "").lower()
-    if "click" in question:
-        return "clicking"
     if "bbox" in question or "box" in question:
         return "grounding"
     if any(token in question for token in ["search", "locate", "find"]):
@@ -496,7 +533,11 @@ class RLHFDataset(Dataset):
         if "extra_info" not in row_dict or row_dict["extra_info"] is None:
             row_dict["extra_info"] = dict()
         if "task_type" not in row_dict["extra_info"]:
-            row_dict["extra_info"]["task_type"] = infer_task_type(row_dict.get("data_source"), row_dict["extra_info"])
+            row_dict["extra_info"]["task_type"] = infer_task_type(
+                row_dict.get("data_source"),
+                row_dict["extra_info"],
+                row_dict.get("reward_model"),
+            )
         index = row_dict.get("extra_info", {}).get("index", 0)
         tools_kwargs = row_dict.get("extra_info", {}).get("tools_kwargs", {})
         interaction_kwargs = row_dict.get("extra_info", {}).get("interaction_kwargs", {})
