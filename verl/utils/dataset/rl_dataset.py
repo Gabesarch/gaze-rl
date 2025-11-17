@@ -34,6 +34,48 @@ from verl.utils.model import compute_position_id_with_mask
 logger = logging.getLogger(__name__)
 
 
+_TASK_TYPE_BY_SOURCE = {
+    "refcocog": "grounding",
+    "aerialvg": "grounding",
+    "osatlas": "clicking",
+    "visionprobe": "search",
+    "pixelreasoner": "search",
+}
+
+_TASK_TYPE_BY_IMAGE_PREFIX = {
+    "tallyqa": "counting",
+    "oodvqa": "counting",
+    "objects365": "counting",
+    "groundui": "clicking",
+}
+
+
+def infer_task_type(data_source: Optional[str], extra_info: Optional[dict]) -> str:
+    """Infer task type for routing reward functions."""
+    if extra_info is None:
+        extra_info = {}
+    data_source = (data_source or "").lower()
+    if data_source in _TASK_TYPE_BY_SOURCE:
+        return _TASK_TYPE_BY_SOURCE[data_source]
+
+    images = extra_info.get("images") if isinstance(extra_info, dict) else None
+    if images:
+        image_name = os.path.basename(images[0]).lower()
+        prefix = image_name.split("_")[0]
+        if prefix in _TASK_TYPE_BY_IMAGE_PREFIX:
+            return _TASK_TYPE_BY_IMAGE_PREFIX[prefix]
+
+    question = (extra_info.get("question") or "").lower()
+    if "click" in question:
+        return "clicking"
+    if "bbox" in question or "box" in question:
+        return "grounding"
+    if any(token in question for token in ["search", "locate", "find"]):
+        return "search"
+
+    return "counting"
+
+
 def collate_fn(data_list: list[dict]) -> dict:
     """
     Collate a batch of sample dicts into batched tensors and arrays.
@@ -327,6 +369,11 @@ class RLHFDataset(Dataset):
             images = None
             row_dict_images = row_dict.pop(self.image_key, None)
             if row_dict_images:
+                # Preserve original image paths for downstream reward functions.
+                if "extra_info" not in row_dict or row_dict["extra_info"] is None:
+                    row_dict["extra_info"] = {}
+                if "images" not in row_dict["extra_info"]:
+                    row_dict["extra_info"]["images"] = row_dict_images
                 images = [process_image(image, self.image_root) for image in row_dict_images]
 
                 # due to the image key is "image" instead of "images" in vllm, we need to use "image" here
@@ -448,6 +495,8 @@ class RLHFDataset(Dataset):
         # add index for each prompt
         if "extra_info" not in row_dict or row_dict["extra_info"] is None:
             row_dict["extra_info"] = dict()
+        if "task_type" not in row_dict["extra_info"]:
+            row_dict["extra_info"]["task_type"] = infer_task_type(row_dict.get("data_source"), row_dict["extra_info"])
         index = row_dict.get("extra_info", {}).get("index", 0)
         tools_kwargs = row_dict.get("extra_info", {}).get("tools_kwargs", {})
         interaction_kwargs = row_dict.get("extra_info", {}).get("interaction_kwargs", {})
