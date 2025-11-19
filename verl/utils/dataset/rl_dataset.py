@@ -182,6 +182,7 @@ class RLHFDataset(Dataset):
         self.image_key = config.get("image_key", "images")
         self.video_key = config.get("video_key", "videos")
         self.image_root = config.get("image_root", None)
+        self.max_pixels = config.get("max_pixels", None)
         self.max_prompt_length = config.get("max_prompt_length", 1024)
         self.return_raw_chat = config.get("return_raw_chat", False)
         self.return_full_prompt = config.get("return_full_prompt", False)
@@ -252,7 +253,7 @@ class RLHFDataset(Dataset):
                         messages, add_generation_prompt=True, tokenize=False, **self.apply_chat_template_kwargs
                     )
                     images = (
-                        [process_image(image, self.image_root) for image in doc[image_key]]
+                        [process_image(image, self.image_root, self.max_pixels) for image in doc[image_key]]
                         if image_key in doc and doc[image_key]
                         else None
                     )
@@ -411,7 +412,7 @@ class RLHFDataset(Dataset):
                     row_dict["extra_info"] = {}
                 if "images" not in row_dict["extra_info"]:
                     row_dict["extra_info"]["images"] = row_dict_images
-                images = [process_image(image, self.image_root) for image in row_dict_images]
+                images = [process_image(image, self.image_root, self.max_pixels) for image in row_dict_images]
 
                 # due to the image key is "image" instead of "images" in vllm, we need to use "image" here
                 # link: https://github.com/vllm-project/vllm/blob/3c545c0c3b98ee642373a308197d750d0e449403/vllm/multimodal/parse.py#L205
