@@ -1,21 +1,8 @@
-# Copyright 2024 Bytedance Ltd. and/or its affiliates
-#
-# Licensed under the Apache License, Version 2.0 (the "License");
-# you may not use this file except in compliance with the License.
-# You may obtain a copy of the License at
-#
-#     http://www.apache.org/licenses/LICENSE-2.0
-#
-# Unless required by applicable law or agreed to in writing, software
-# distributed under the License is distributed on an "AS IS" BASIS,
-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-# See the License for the specific language governing permissions and
-# limitations under the License.
-
 """Reward helpers that combine <think>/<answer> formatting checks with Math-Verify."""
 
 from __future__ import annotations
 
+import ast
 import re
 from typing import Any, Iterable
 
@@ -39,6 +26,11 @@ _ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
 _CHOICE_PREFIX_PATTERN = re.compile(r"^[A-Za-z][\.\)]\s*")
 
 
+def _is_single_letter_choice(text: str) -> bool:
+    trimmed = text.strip()
+    return len(trimmed) == 1 and trimmed.isalpha()
+
+
 def _extract_answer(predict_str: str) -> str:
     answer_match = _ANSWER_PATTERN.search(predict_str)
     candidate = answer_match.group(1).strip() if answer_match else predict_str.strip()
@@ -60,7 +52,6 @@ def _extract_tolerance(extra_info: Any) -> float | None:
         return None
     return tolerance_value
 
-
 def _sympy_numeric_eq_with_tolerance(
     a: Basic | MatrixBase | str | float,
     b: Basic | MatrixBase | str | float,
@@ -72,7 +63,11 @@ def _sympy_numeric_eq_with_tolerance(
     try:
         a_f = float(a)
         b_f = float(b)
-        if abs(a_f - b_f) <= tol * abs(a_f):
+        diff = abs(a_f - b_f)
+        if abs(a_f) <= 1e-12:
+            if diff <= tol:
+                return True
+        elif diff <= tol * abs(a_f):
             return True
     except Exception:
         pass
@@ -122,18 +117,36 @@ def format_reward(predict_str: str) -> float:
     return 1.0 if answer_text else 0.0
 
 
-def acc_reward(predict_str: str, ground_truth: str extra_info=None) -> float:  # noqa: ARG001
+def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, extra_info=None) -> float:  # noqa: ARG001
     raw_predicted = _extract_answer(predict_str)
-    if not raw_predicted.strip():
+    stripped_predicted = raw_predicted.strip()
+    if not stripped_predicted:
         return 0.0
 
     truth = ground_truth.strip()
+    if stripped_predicted == truth:
+        return 1.0
 
-    gold_parsed = parse(truth)
-    pred_parsed = parse(raw_predicted)
+    truth_for_parse = truth
 
-    gold_target = gold_parsed if gold_parsed else truth
-    pred_target = pred_parsed if pred_parsed else raw_predicted
+    try:
+        gold_parsed = parse(truth_for_parse)
+        mcq_mode = False
+        if not gold_parsed and _is_single_letter_choice(truth):
+            gold_parsed = parse(truth, extraction_config=[StringExtractionConfig()])
+            mcq_mode = bool(gold_parsed)
+
+        pred_parsed = parse(stripped_predicted)
+        if not pred_parsed and mcq_mode:
+            pred_parsed = parse(stripped_predicted, extraction_config=[StringExtractionConfig()])
+
+        gold_target = gold_parsed if gold_parsed else truth
+        pred_target = pred_parsed if pred_parsed else stripped_predicted
+    except Exception:
+        gold_parsed = None
+        pred_parsed = None
+        gold_target = truth
+        pred_target = stripped_predicted
 
     try:
         verified = verify(gold_target, pred_target)
@@ -141,11 +154,14 @@ def acc_reward(predict_str: str, ground_truth: str extra_info=None) -> float:  #
         verified = False
 
     if not verified:
-        tolerance = _extract_tolerance(extra_info)
-        if tolerance is not None and gold_parsed:
-            pred_candidates: list[Basic | MatrixBase | str] = pred_parsed if pred_parsed else [raw_predicted]
-            if _compare_within_tolerance(gold_parsed, pred_candidates, tolerance):
-                verified = True
+        try:
+            tolerance = _extract_tolerance(extra_info)
+            if tolerance is not None and gold_parsed:
+                pred_candidates: list[Basic | MatrixBase | str] = pred_parsed if pred_parsed else [stripped_predicted]
+                if _compare_within_tolerance(gold_parsed, pred_candidates, tolerance):
+                    verified = True
+        except Exception:
+            pass
 
     return 1.0 if verified else 0.0
 
@@ -157,7 +173,7 @@ def compute_score(
     format_score: float = 0.5,
     extra_info=None,
 ) -> dict[str, float]:
-    accuracy = acc_reward(predict_str, ground_truth, extra_info=extra_info)
+    accuracy = acc_reward(predict_str, ground_truth, use_boxed=use_boxed, extra_info=extra_info)
     formatting = format_reward(predict_str)
     score = (1.0 - format_score) * accuracy + format_score * formatting
     return {

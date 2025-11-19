@@ -132,7 +132,8 @@ for dir in "$TRANSFORMERS_CACHE" "$HF_DATASETS_CACHE" "$VLLM_CACHE_ROOT"; do
   [ -n "$dir" ] && mkdir -p "$dir"
 done
 
-export WANDB_MODE=offline
+module load proxy/default
+# export WANDB_MODE=offline
 [ -n "$WANDB_DIR" ] && mkdir -p "$WANDB_DIR"
 
 # # export VLLM_ATTENTION_BACKEND=XFORMERS
@@ -204,6 +205,7 @@ ACTOR_LR=1e-6 # best LR for qwen3vl distilled
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+ACTOR_CLIP_GRAD=1.0
 # KL loss
 # ACTOR_USE_KL_LOSS=True
 # ACTOR_KL_LOSS_COEF=0.01
@@ -322,6 +324,7 @@ python3 -m recipe.dapo.main_dapo \
     actor_rollout_ref.model.path=$MODEL_PATH \
     actor_rollout_ref.actor.optim.lr=$ACTOR_LR \
     actor_rollout_ref.actor.optim.lr_warmup_steps=$ACTOR_LR_WARMUP_STEPS \
+    actor_rollout_ref.actor.optim.clip_grad=$ACTOR_CLIP_GRAD \
     actor_rollout_ref.model.use_remove_padding=True \
     actor_rollout_ref.actor.ppo_mini_batch_size=$ACTOR_PPO_MINI_BATCH_SIZE \
     actor_rollout_ref.actor.use_dynamic_bsz=$ACTOR_USE_DYNAMIC_BSZ \
