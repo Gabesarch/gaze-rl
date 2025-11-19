@@ -15,6 +15,7 @@
 # limitations under the License.
 
 import copy
+import json
 import logging
 import os
 import re
@@ -32,6 +33,84 @@ import verl.utils.torch_functional as verl_F
 from verl.utils.model import compute_position_id_with_mask
 
 logger = logging.getLogger(__name__)
+
+
+# Task-type routing is keyed off per-sample metadata because the new datasets
+# share a single `data_source`. We therefore rely on the sample ID format to
+# distinguish between counting/grounding/clicking/search tasks. Extend these
+# maps whenever a new dataset is added.
+_TASK_TYPE_BY_ID_PREFIX = {
+    "tallyqa": "counting",
+    "oodvqa": "counting",
+    "pixmo": "counting",
+    "multihop": "counting",
+    "objects365": "grounding",
+    "refcocog": "grounding",
+    "aerialvg": "grounding",
+    "groundui": "clicking",
+    "mobile": "clicking",
+    "desktop": "clicking",
+    "web": "clicking",
+    "pixelreasoner": "search",
+    "visual": "search",
+    "visionprobe": "search",
+}
+
+_TASK_TYPE_BY_IMAGE_PREFIX = {
+    "tallyqa": "counting",
+    "oodvqa": "counting",
+    "objects365": "grounding",
+    "groundui": "clicking",
+    "pixelreasoner": "search",
+}
+
+
+def infer_task_type(
+    data_source: Optional[str],
+    extra_info: Optional[dict],
+    reward_model: Optional[dict],
+) -> str:
+    """Infer task type for routing reward functions."""
+    if extra_info is None:
+        extra_info = {}
+
+    sample_id = (extra_info.get("id") or "").lower()
+    if sample_id:
+        if "_grounding_" in sample_id:
+            return "grounding"
+        if "_counting_" in sample_id:
+            return "counting"
+        if sample_id.startswith("visual_probe"):
+            return "search"
+        prefix = sample_id.split("_")[0]
+        if prefix in _TASK_TYPE_BY_ID_PREFIX:
+            return _TASK_TYPE_BY_ID_PREFIX[prefix]
+
+    ground_truth = ""
+    if reward_model and isinstance(reward_model, dict):
+        ground_truth = reward_model.get("ground_truth") or ""
+    if not isinstance(ground_truth, str):
+        try:
+            ground_truth = json.dumps(ground_truth)
+        except Exception:
+            ground_truth = str(ground_truth)
+    if "bbox_2d" in ground_truth:
+        return "grounding"
+
+    images = extra_info.get("images") if isinstance(extra_info, dict) else None
+    if images:
+        image_name = os.path.basename(images[0]).lower()
+        prefix = image_name.split("_")[0]
+        if prefix in _TASK_TYPE_BY_IMAGE_PREFIX:
+            return _TASK_TYPE_BY_IMAGE_PREFIX[prefix]
+
+    question = (extra_info.get("question") or "").lower()
+    if "bbox" in question or "box" in question:
+        return "grounding"
+    if any(token in question for token in ["search", "locate", "find"]):
+        return "search"
+
+    return "counting"
 
 
 def collate_fn(data_list: list[dict]) -> dict:
@@ -103,6 +182,7 @@ class RLHFDataset(Dataset):
         self.image_key = config.get("image_key", "images")
         self.video_key = config.get("video_key", "videos")
         self.image_root = config.get("image_root", None)
+        self.max_pixels = config.get("max_pixels", None)
         self.max_prompt_length = config.get("max_prompt_length", 1024)
         self.return_raw_chat = config.get("return_raw_chat", False)
         self.return_full_prompt = config.get("return_full_prompt", False)
@@ -173,7 +253,7 @@ class RLHFDataset(Dataset):
                         messages, add_generation_prompt=True, tokenize=False, **self.apply_chat_template_kwargs
                     )
                     images = (
-                        [process_image(image, self.image_root) for image in doc[image_key]]
+                        [process_image(image, self.image_root, self.max_pixels) for image in doc[image_key]]
                         if image_key in doc and doc[image_key]
                         else None
                     )
@@ -327,7 +407,12 @@ class RLHFDataset(Dataset):
             images = None
             row_dict_images = row_dict.pop(self.image_key, None)
             if row_dict_images:
-                images = [process_image(image, self.image_root) for image in row_dict_images]
+                # Preserve original image paths for downstream reward functions.
+                if "extra_info" not in row_dict or row_dict["extra_info"] is None:
+                    row_dict["extra_info"] = {}
+                if "images" not in row_dict["extra_info"]:
+                    row_dict["extra_info"]["images"] = row_dict_images
+                images = [process_image(image, self.image_root, self.max_pixels) for image in row_dict_images]
 
                 # due to the image key is "image" instead of "images" in vllm, we need to use "image" here
                 # link: https://github.com/vllm-project/vllm/blob/3c545c0c3b98ee642373a308197d750d0e449403/vllm/multimodal/parse.py#L205
@@ -448,6 +533,12 @@ class RLHFDataset(Dataset):
         # add index for each prompt
         if "extra_info" not in row_dict or row_dict["extra_info"] is None:
             row_dict["extra_info"] = dict()
+        if "task_type" not in row_dict["extra_info"]:
+            row_dict["extra_info"]["task_type"] = infer_task_type(
+                row_dict.get("data_source"),
+                row_dict["extra_info"],
+                row_dict.get("reward_model"),
+            )
         index = row_dict.get("extra_info", {}).get("index", 0)
         tools_kwargs = row_dict.get("extra_info", {}).get("tools_kwargs", {})
         interaction_kwargs = row_dict.get("extra_info", {}).get("interaction_kwargs", {})

@@ -21,7 +21,11 @@ from PIL import Image
 from qwen_vl_utils import fetch_image, fetch_video
 
 
-def process_image(image: dict | Image.Image | str, image_root: Optional[str] = None) -> Image.Image:
+def process_image(
+    image: dict | Image.Image | str,
+    image_root: Optional[str] = None,
+    max_pixels: Optional[int] = None,
+) -> Image.Image:
     if isinstance(image, str):
         if image_root is not None:
             image = os.path.join(image_root, image)
@@ -33,6 +37,11 @@ def process_image(image: dict | Image.Image | str, image_root: Optional[str] = N
     if "bytes" in image:
         assert "image" not in image, "Cannot have both `bytes` and `image`"
         image["image"] = Image.open(BytesIO(image["bytes"]))
+
+    if max_pixels is None:
+        max_pixels = 3072 * 3072
+
+    image["max_pixels"] = max_pixels
 
     return fetch_image(image)
 
