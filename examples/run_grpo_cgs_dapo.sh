@@ -27,7 +27,7 @@ cd "$REPO_ROOT/reason-vlm-rl"
 
 # REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match.py"
 # REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match_wtolerance.py"
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/counting_grounding_search_reward.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/reward_router.py"
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
@@ -52,14 +52,21 @@ MODE="counting_grounding_search"
 # MODE="chartocr-intervl25235b-distilled-qwen2_5vl7b"
 # MODE="chartocr-direct-answer-sft-qwen2_5vl7b"
 
+DEBUG=FALSE
+
 if [ "$MODE" == "counting_grounding_search" ]; then
 
+  if [ "$DEBUG" == "True" ]; then
+  MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
+  else
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
+  fi
+
 
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_counting_grounding_search_${DATE_TIME}"
   TRAIN_FILES="$DATA_ROOT/counting_grounding_search_122k_v2/train_rl.verl.jsonl"
   VAL_FILES="$DATA_ROOT/counting_grounding_search_122k_v2/val_rl.verl.jsonl"
-  REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/counting_grounding_search_reward.py"
+  REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/reward_router.py"
 
 elif [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
@@ -190,13 +197,18 @@ MAX_TOKENS_DYNAMIC_BSZ=32768
 ### RUNTIME PARAMETERS
 
 # Data Processing Parameters
+
 TRAIN_BATCH_SIZE=256
+if [ "$DEBUG" == "True" ]; then
+  TRAIN_BATCH_SIZE=8
+fi
+
 # TRAIN_BATCH_SIZE=1024 # off-policy 8
 # TRAIN_BATCH_SIZE=512 # off-policy 4
 # TRAIN_BATCH_SIZE=384 # off-policy 3
 
 # 24k prompts tokens
-MAX_PROMPT_LENGTH=24000
+MAX_PROMPT_LENGTH=22000
 # 10k reponses tokens
 MAX_RESPONSE_LENGTH=$((1024 * 10))
 # MAX_RESPONSE_LENGTH=$((1024 * 8))
