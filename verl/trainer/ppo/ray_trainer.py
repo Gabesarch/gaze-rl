@@ -474,29 +474,46 @@ class RayPPOTrainer:
                 dump_path=rollout_data_dir,
             )
 
-    def _maybe_log_val_generations(self, inputs, outputs, scores):
+    def _maybe_log_val_generations(self, inputs, outputs, scores, images=None, sample_gts=None):
         """Log a table of validation samples to the configured logger (wandb or swanlab)"""
 
         generations_to_log = self.config.trainer.log_val_generations
+
+        print(f"Logging {generations_to_log} generations from {len(inputs)} samples")
 
         if generations_to_log == 0:
             return
 
         import numpy as np
 
-        # Create tuples of (input, output, score) and sort by input text
-        samples = list(zip(inputs, outputs, scores, strict=True))
-        samples.sort(key=lambda x: x[0])  # Sort by input text
+        # Create tuples of (input, output, score, original_idx) and sort by input text
+        indexed_samples = list(zip(inputs, outputs, scores, range(len(inputs)), strict=True))
+        indexed_samples.sort(key=lambda x: x[0])  # Sort by input text
 
         # Use fixed random seed for deterministic shuffling
         rng = np.random.RandomState(42)
-        rng.shuffle(samples)
+        rng.shuffle(indexed_samples)
 
         # Take first N samples after shuffling
-        samples = samples[:generations_to_log]
+        indexed_samples = indexed_samples[:generations_to_log]
+
+        selected_indices = [item[3] for item in indexed_samples]
+
+        def _reorder_optional(seq):
+            if seq is None:
+                return None
+            return [seq[idx] if idx < len(seq) else None for idx in selected_indices]
+
+        samples = [(item[0], item[1], item[2]) for item in indexed_samples]
+        images = _reorder_optional(images)
+        sample_gts = _reorder_optional(sample_gts)
+
+        # print("samples to log:", samples)
+        # print("images to log:", images)
+        # print("sample_gts to log:", sample_gts)
 
         # Log to each configured logger
-        self.validation_generations_logger.log(self.config.trainer.logger, samples, self.global_steps)
+        self.validation_generations_logger.log(self.config.trainer.logger, samples, self.global_steps, images=images, sample_gts=sample_gts)
 
     def _get_gen_batch(self, batch: DataProto) -> DataProto:
         reward_model_keys = set({"data_source", "reward_model", "extra_info", "uid"}) & batch.non_tensor_batch.keys()
@@ -522,6 +539,7 @@ class RayPPOTrainer:
         # Lists to collect samples for the table
         sample_inputs = []
         sample_outputs = []
+        sample_images = []
         sample_gts = []
         sample_scores = []
         sample_turns = []
@@ -550,6 +568,9 @@ class RayPPOTrainer:
             input_texts = [self.tokenizer.decode(ids, skip_special_tokens=True) for ids in input_ids]
             sample_inputs.extend(input_texts)
             sample_uids.extend(test_batch.non_tensor_batch["uid"])
+            if "multi_modal_data" in test_batch.batch and "image" in test_batch.batch["multi_modal_data"]:
+                images = test_batch.batch["multi_modal_data"]["image"]
+                sample_images.extend(images)
 
             ground_truths = [
                 item.non_tensor_batch.get("reward_model", {}).get("ground_truth", None) for item in test_batch
@@ -613,7 +634,7 @@ class RayPPOTrainer:
 
             data_source_lst.append(test_batch.non_tensor_batch.get("data_source", ["unknown"] * reward_tensor.shape[0]))
 
-        self._maybe_log_val_generations(inputs=sample_inputs, outputs=sample_outputs, scores=sample_scores)
+        self._maybe_log_val_generations(inputs=sample_inputs, outputs=sample_outputs, scores=sample_scores, images=sample_images, sample_gts=sample_gts)
 
         # dump generations
         val_data_dir = self.config.trainer.get("validation_data_dir", None)
@@ -648,6 +669,7 @@ class RayPPOTrainer:
                     else:
                         metric_sec = "val-aux"
                     pfx = f"{metric_sec}/{data_source}/{var_name}/{metric_name}"
+                    print(f"Metric: {pfx} = {metric_val}")
                     metric_dict[pfx] = metric_val
 
         if len(sample_turns) > 0:

@@ -151,13 +151,14 @@ TRAIN_BATCH_SIZE=256
 # TRAIN_BATCH_SIZE=1024 # off-policy 8
 # TRAIN_BATCH_SIZE=512 # off-policy 4
 # TRAIN_BATCH_SIZE=384 # off-policy 3
-MAX_PROMPT_LENGTH=16384
+MAX_PROMPT_LENGTH=18384
 MAX_RESPONSE_LENGTH=$((1024 * 10))
 # MAX_RESPONSE_LENGTH=$((1024 * 8))
 FILTER_OVERLONG_PROMPTS=False
 TRUNCATION='error'
 IMAGE_KEY='images'
 PROMPT_KEY='prompt'
+MAX_PIXELS=9585216
 
 ENABLE_OVERLONG_BUFFER=True
 OVERLONG_BUFFER_LEN=$((1024 * 2))
@@ -298,6 +299,7 @@ python3 -m recipe.dapo.main_dapo \
     data.filter_overlong_prompts=$FILTER_OVERLONG_PROMPTS \
     data.truncation=$TRUNCATION \
     data.image_key=$IMAGE_KEY \
+    data.max_pixels=$MAX_PIXELS \
     data.prompt_key=$PROMPT_KEY \
     data.image_root=$IMAGE_ROOT \
     data.system_prompt=$SYSTEM_PROMPT \

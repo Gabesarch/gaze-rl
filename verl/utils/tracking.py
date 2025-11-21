@@ -15,11 +15,15 @@
 A unified tracking interface that supports logging data to different backend
 """
 
+import base64
 import dataclasses
+import html
 import json
+import numbers
 import os
 from enum import Enum
 from functools import partial
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
@@ -305,14 +309,188 @@ def _flatten_dict(raw: dict[str, Any], *, sep: str) -> dict[str, Any]:
     return ans
 
 
+_VALIDATION_HTML_STYLE = """
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin: 0; padding: 16px; color: #202124; background:#f5f7fb; }
+  h1 { margin: 0 0 12px 0; font-size: 20px; }
+  .meta { color:#5f6368; margin-bottom: 16px; font-size: 13px; }
+  .card { border:1px solid #e0e4ec; border-radius:12px; margin: 14px 0; overflow: hidden; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06); background:#fff; }
+  .header { display:flex; justify-content: space-between; align-items:center; padding:10px 14px; background:#f8fafc; border-bottom:1px solid #e8ebf3; flex-wrap:wrap; gap:8px; }
+  .pill { display:inline-flex; align-items:center; background:#eef2ff; border-radius:999px; padding:3px 10px; font-size:12px; color:#4338ca; }
+  .score-pill { background:#ecfdf3; color:#0f766e; }
+  .grid { display:flex; gap:18px; padding:16px; flex-wrap:wrap; }
+  .left { flex:1 1 320px; max-width:500px; display:flex; flex-direction:column; gap:8px; }
+  .viz { width:100%; border:1px solid #e0e4ec; border-radius:10px; background:#fff; object-fit:contain; max-height:420px; }
+  .noimg { width:100%; min-height:160px; display:flex; align-items:center; justify-content:center; border:1px dashed #cdd4e0; border-radius:10px; color:#7b8190; font-size:12px; text-align:center; padding:12px; background:#fafbff; }
+  .right { flex:1 1 320px; min-width:260px; }
+  .block { margin-bottom: 14px; }
+  .title { font-size:12px; color:#6b7280; margin-bottom:6px; text-transform:uppercase; letter-spacing:0.05em; }
+  .question { font-size:15px; line-height:1.45; white-space:pre-wrap; }
+  pre.box { white-space: pre-wrap; background:#f9fafc; border:1px solid #e3e7f1; border-radius:10px; padding:10px 12px; font-size:13px; line-height:1.4; margin:0; }
+  code.path { background:#edf1fb; padding:2px 6px; border-radius:6px; font-size:12px; }
+  .footer { font-size:11px; color:#6b7280; margin-top: 4px; }
+  .score-val { font-weight:700; color:#0f766e; font-size:14px; }
+</style>
+"""
+
+
+def _escape_html_text(value: Any) -> str:
+    if value is None:
+        return ""
+    return html.escape(str(value), quote=False)
+
+
+def _format_reward_score(score: Any) -> str:
+    if score is None:
+        return "—"
+    if isinstance(score, numbers.Number):
+        return f"{float(score):.4f}"
+    return _escape_html_text(score)
+
+
+def _extract_first_image(image: Any) -> Any:
+    if isinstance(image, (list, tuple)):
+        return image[0] if len(image) > 0 else None
+    return image
+
+
+def _encode_image_bytes(payload: bytes, mime: str) -> str:
+    encoded = base64.b64encode(payload).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
+def _image_to_data_uri(image: Any) -> tuple[str | None, str | None]:
+    """Convert common image formats to a base64 data URI."""
+    label = None
+    image = _extract_first_image(image)
+
+    if image is None:
+        return None, label
+
+    if isinstance(image, (str, os.PathLike, Path)):
+        path = Path(image)
+        label = str(path)
+        if not path.exists():
+            return None, label
+
+        suffix = path.suffix.lower()
+        mime = "image/png"
+        if suffix in {".jpg", ".jpeg"}:
+            mime = "image/jpeg"
+        elif suffix == ".gif":
+            mime = "image/gif"
+        elif suffix == ".webp":
+            mime = "image/webp"
+
+        try:
+            payload = path.read_bytes()
+        except OSError:
+            return None, label
+
+        return _encode_image_bytes(payload, mime), label
+
+    try:
+        from PIL import Image
+    except Exception:
+        Image = None
+
+    if Image and isinstance(image, Image.Image):
+        try:
+            buffer = BytesIO()
+            image.save(buffer, format="PNG")
+            return _encode_image_bytes(buffer.getvalue(), "image/png"), label
+        except Exception:
+            return None, label
+
+    if isinstance(image, bytes):
+        return _encode_image_bytes(image, "image/png"), label
+
+    try:
+        import numpy as np  # type: ignore
+    except Exception:
+        np = None
+
+    if np is not None and isinstance(image, np.ndarray):
+        try:
+            arr = image
+            if arr.ndim == 3 and arr.shape[0] in (1, 3):
+                arr = np.transpose(arr, (1, 2, 0))
+            arr = np.clip(arr, 0, 255)
+            if arr.dtype != np.uint8:
+                arr = arr.astype("uint8")
+            from PIL import Image as PILImage
+
+            buffer = BytesIO()
+            PILImage.fromarray(arr).save(buffer, format="PNG")
+            return _encode_image_bytes(buffer.getvalue(), "image/png"), label
+        except Exception:
+            return None, label
+
+    try:
+        import torch  # type: ignore
+    except Exception:
+        torch = None
+
+    if torch is not None and isinstance(image, torch.Tensor):
+        try:
+            return _image_to_data_uri(image.detach().cpu().numpy())
+        except Exception:
+            return None, label
+
+    return None, label
+
+
+def _render_validation_card(index: int, record: dict[str, Any]) -> str:
+    image_block = "<div class='noimg'>No image available</div>"
+    image_uri = record.get("image_uri")
+    if image_uri:
+        image_block = f"<img class='viz' src=\"{image_uri}\" alt=\"sample image\" />"
+
+    footer = ""
+    image_label = record.get("image_label")
+    if image_label:
+        footer = f"<div class='footer'>Image: <code class='path'>{_escape_html_text(image_label)}</code></div>"
+
+    return (
+        "<div class='card'>"
+        "<div class='header'>"
+        f"<span class='pill'>Sample {index + 1}</span>"
+        f"<span class='pill score-pill'>Reward: {_format_reward_score(record.get('score'))}</span>"
+        "</div>"
+        "<div class='grid'>"
+        f"<div class='left'>{image_block}{footer}</div>"
+        "<div class='right'>"
+        "<div class='block'>"
+        "<div class='title'>Input</div>"
+        f"<div class='question'>{_escape_html_text(record.get('input') or '—')}</div>"
+        "</div>"
+        "<div class='block'>"
+        "<div class='title'>Model Prediction</div>"
+        f"<pre class='box'>{_escape_html_text(record.get('output') or '—')}</pre>"
+        "</div>"
+        "<div class='block'>"
+        "<div class='title'>Ground Truth</div>"
+        f"<pre class='box'>{_escape_html_text(record.get('ground_truth') or '—')}</pre>"
+        "</div>"
+        "<div class='block score-block'>"
+        "<div class='title'>Reward Score</div>"
+        f"<div class='score-val'>{_format_reward_score(record.get('score'))}</div>"
+        "</div>"
+        "</div>"
+        "</div>"
+        "</div>"
+    )
+
+
 @dataclasses.dataclass
 class ValidationGenerationsLogger:
     project_name: str = None
     experiment_name: str = None
 
-    def log(self, loggers, samples, step):
+    def log(self, loggers, samples, step, images=None, sample_gts=None):
         if "wandb" in loggers:
-            self.log_generations_to_wandb(samples, step)
+            self.log_generations_to_wandb(samples, step, images=images, sample_gts=sample_gts)
         if "swanlab" in loggers:
             self.log_generations_to_swanlab(samples, step)
         if "mlflow" in loggers:
@@ -331,13 +509,16 @@ class ValidationGenerationsLogger:
 
         self._log_generations_to_wandb(samples, step, vemlp_wandb)
 
-    def log_generations_to_wandb(self, samples, step):
+    def log_generations_to_wandb(self, samples, step, images=None, sample_gts=None):
         import wandb
 
-        self._log_generations_to_wandb(samples, step, wandb)
+        self._log_generations_to_wandb(samples, step, wandb, images=images, sample_gts=sample_gts)
+        # self._log_generations_to_wandb_html(samples, step, wandb, images=images, sample_gts=sample_gts)
 
-    def _log_generations_to_wandb(self, samples, step, wandb):
+    def _log_generations_to_wandb(self, samples, step, wandb, images=None, sample_gts=None):
         """Log samples to wandb as a table"""
+
+        print(images)
 
         # Create column names for all samples
         columns = ["step"] + sum(
@@ -363,6 +544,51 @@ class ValidationGenerationsLogger:
         # Update reference and log
         wandb.log({"val/generations": new_table}, step=step)
         self.validation_table = new_table
+
+        print(f"Logged {len(samples)} validation generations to WandB at step {step}.")
+
+    def _log_generations_to_wandb_html(self, samples, step, wandb, images=None, sample_gts=None):
+        """Log samples to wandb as an HTML gallery with text, reward, and optional visuals."""
+        if not samples:
+            return
+
+        records = []
+        for idx, sample in enumerate(samples):
+            input_text = sample[0] if len(sample) > 0 else ""
+            output_text = sample[1] if len(sample) > 1 else ""
+            score = sample[2] if len(sample) > 2 else None
+            ground_truth = sample_gts[idx] if sample_gts is not None and idx < len(sample_gts) else None
+            image_obj = images[idx] if images is not None and idx < len(images) else None
+            image_uri, image_label = _image_to_data_uri(image_obj)
+
+            records.append(
+                {
+                    "input": input_text,
+                    "output": output_text,
+                    "score": score,
+                    "ground_truth": ground_truth,
+                    "image_uri": image_uri,
+                    "image_label": image_label,
+                }
+            )
+
+        cards_html = "".join(_render_validation_card(i, record) for i, record in enumerate(records))
+        summary = f"Step {step} — showing {len(records)} validation samples."
+        gallery_html = (
+            "<!DOCTYPE html><html><head><meta charset='utf-8'/>"
+            f"{_VALIDATION_HTML_STYLE}"
+            "</head><body>"
+            "<h1>Validation Generations</h1>"
+            f"<div class='meta'>{_escape_html_text(summary)}</div>"
+            f"{cards_html}"
+            "</body></html>"
+        )
+
+        print("Uploading validation generations HTML to WandB...")
+
+        wandb.log({"val/generations_html": wandb.Html(gallery_html)}, step=step)
+
+        print(f"Logged {len(samples)} validation generations as HTML to WandB at step {step}.")
 
     def log_generations_to_swanlab(self, samples, step):
         """Log samples to swanlab as text"""
