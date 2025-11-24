@@ -4,7 +4,7 @@
 #SBATCH --mem=918G
 #SBATCH --cpus-per-task=96
 #SBATCH --gres=gpu:8
-#SBATCH --time=24:00:00
+#SBATCH --time=48:00:00
 #SBATCH --partition=pli-c
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
@@ -20,7 +20,9 @@ source "./set_paths.sh"
 cd "$REPO_ROOT/reason-vlm-rl"
 
 # REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match.py"
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match_wtolerance.py"
+# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match_wtolerance.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_unified_wtolerance.py"
+
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
@@ -35,7 +37,7 @@ SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 # ALGORITHM_TAG="DAPO_lr1e-5"
 # ALGORITHM_TAG="DAPO_lr2e-6"
 # ALGORITHM_TAG="DAPO_lr7e-6"
-ALGORITHM_TAG="DAPO_fp16"
+ALGORITHM_TAG="DAPO_fp16_math_verify"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
@@ -49,7 +51,7 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # DATE_TIME="20251023_132919"
   # DATE_TIME="20251104_103247"
   # DATE_TIME="20251105_113837"
-  DATE_TIME="20251108_233938"
+  # DATE_TIME="20251108_233938"
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
@@ -68,13 +70,15 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
-  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
-  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+  DATE_TIME="20251123_104204"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_WITH_ECDREACH_FILTERED_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053_filters.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_WITH_ECDREACH_FILTERED_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053_filters.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
@@ -131,7 +135,8 @@ for dir in "$TRANSFORMERS_CACHE" "$HF_DATASETS_CACHE" "$VLLM_CACHE_ROOT"; do
   [ -n "$dir" ] && mkdir -p "$dir"
 done
 
-export WANDB_MODE=offline
+# export WANDB_MODE=offline
+module load proxy/default
 [ -n "$WANDB_DIR" ] && mkdir -p "$WANDB_DIR"
 
 # # export VLLM_ATTENTION_BACKEND=XFORMERS
@@ -386,6 +391,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
     trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
+    trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
     reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \

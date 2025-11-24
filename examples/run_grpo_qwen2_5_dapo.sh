@@ -132,7 +132,8 @@ for dir in "$TRANSFORMERS_CACHE" "$HF_DATASETS_CACHE" "$VLLM_CACHE_ROOT"; do
   [ -n "$dir" ] && mkdir -p "$dir"
 done
 
-export WANDB_MODE=offline
+module load proxy/default
+# export WANDB_MODE=offline
 [ -n "$WANDB_DIR" ] && mkdir -p "$WANDB_DIR"
 
 # # export VLLM_ATTENTION_BACKEND=XFORMERS
@@ -387,6 +388,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
     trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
+    trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
     reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \

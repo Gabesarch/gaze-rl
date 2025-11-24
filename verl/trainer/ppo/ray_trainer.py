@@ -329,6 +329,7 @@ class RayPPOTrainer:
             project_name=self.config.trainer.project_name,
             experiment_name=self.config.trainer.experiment_name,
         )
+        self.image_key = None
 
         # if ref_in_actor is True, the reference policy will be actor without lora applied
         self.ref_in_actor = config.actor_rollout_ref.model.get("lora_rank", 0) > 0
@@ -356,6 +357,8 @@ class RayPPOTrainer:
                 self.config.data.val_files, self.config.data, self.tokenizer, self.processor
             )
         self.train_dataset, self.val_dataset = train_dataset, val_dataset
+        if self.image_key is None:
+            self.image_key = getattr(self.train_dataset, "image_key", None)
 
         if train_sampler is None:
             train_sampler = create_rl_sampler(self.config.data, self.train_dataset)
@@ -414,7 +417,7 @@ class RayPPOTrainer:
         except Exception as e:
             print(f"Warning: Could not set total_training_steps in config. Structure missing? Error: {e}")
 
-    def _dump_generations(self, inputs, outputs, gts, scores, reward_extra_infos_dict, dump_path):
+    def _dump_generations(self, inputs, outputs, gts, scores, reward_extra_infos_dict, dump_path, image_paths=None):
         """Dump rollout/validation samples as JSONL."""
         os.makedirs(dump_path, exist_ok=True)
         filename = os.path.join(dump_path, f"{self.global_steps}.jsonl")
@@ -431,6 +434,9 @@ class RayPPOTrainer:
         for k, v in reward_extra_infos_dict.items():
             if len(v) == n:
                 base_data[k] = v
+        if image_paths is not None and len(image_paths) == n:
+            image_key = self.image_key or "images"
+            base_data[image_key] = image_paths
 
         lines = []
         for i in range(n):
@@ -457,6 +463,17 @@ class RayPPOTrainer:
             outputs = self.tokenizer.batch_decode(batch.batch["responses"], skip_special_tokens=True)
             scores = batch.batch["token_level_scores"].sum(-1).cpu().tolist()
             sample_gts = [item.non_tensor_batch.get("reward_model", {}).get("ground_truth", None) for item in batch]
+            image_paths = []
+            for item in batch:
+                paths = None
+                extra_info = item.non_tensor_batch.get("extra_info", {})
+                if isinstance(extra_info, dict):
+                    if self.image_key and self.image_key in extra_info:
+                        paths = extra_info.get(self.image_key)
+                    elif "images" in extra_info:
+                        paths = extra_info.get("images")
+                image_paths.append(paths)
+            images_to_dump = image_paths if any(path is not None for path in image_paths) else None
 
             reward_extra_infos_to_dump = reward_extra_infos_dict.copy()
             if "request_id" in batch.non_tensor_batch:
@@ -472,31 +489,49 @@ class RayPPOTrainer:
                 scores=scores,
                 reward_extra_infos_dict=reward_extra_infos_to_dump,
                 dump_path=rollout_data_dir,
+                image_paths=images_to_dump,
             )
 
-    def _maybe_log_val_generations(self, inputs, outputs, scores):
+    def _maybe_log_val_generations(self, inputs, outputs, scores, images=None, sample_gts=None):
         """Log a table of validation samples to the configured logger (wandb or swanlab)"""
 
         generations_to_log = self.config.trainer.log_val_generations
+
+        print(f"Logging {generations_to_log} generations from {len(inputs)} samples")
 
         if generations_to_log == 0:
             return
 
         import numpy as np
 
-        # Create tuples of (input, output, score) and sort by input text
-        samples = list(zip(inputs, outputs, scores, strict=True))
-        samples.sort(key=lambda x: x[0])  # Sort by input text
+        # Create tuples of (input, output, score, original_idx) and sort by input text
+        indexed_samples = list(zip(inputs, outputs, scores, range(len(inputs)), strict=True))
+        indexed_samples.sort(key=lambda x: x[0])  # Sort by input text
 
         # Use fixed random seed for deterministic shuffling
         rng = np.random.RandomState(42)
-        rng.shuffle(samples)
+        rng.shuffle(indexed_samples)
 
         # Take first N samples after shuffling
-        samples = samples[:generations_to_log]
+        indexed_samples = indexed_samples[:generations_to_log]
+
+        selected_indices = [item[3] for item in indexed_samples]
+
+        def _reorder_optional(seq):
+            if seq is None:
+                return None
+            return [seq[idx] if idx < len(seq) else None for idx in selected_indices]
+
+        samples = [(item[0], item[1], item[2]) for item in indexed_samples]
+        images = _reorder_optional(images)
+        sample_gts = _reorder_optional(sample_gts)
+
+        # print("samples to log:", samples)
+        # print("images to log:", images)
+        # print("sample_gts to log:", sample_gts)
 
         # Log to each configured logger
-        self.validation_generations_logger.log(self.config.trainer.logger, samples, self.global_steps)
+        self.validation_generations_logger.log(self.config.trainer.logger, samples, self.global_steps, images=images, sample_gts=sample_gts)
 
     def _get_gen_batch(self, batch: DataProto) -> DataProto:
         reward_model_keys = set({"data_source", "reward_model", "extra_info", "uid"}) & batch.non_tensor_batch.keys()
@@ -522,9 +557,11 @@ class RayPPOTrainer:
         # Lists to collect samples for the table
         sample_inputs = []
         sample_outputs = []
+        sample_images = []
         sample_gts = []
         sample_scores = []
         sample_turns = []
+        sample_image_paths = []
         sample_uids = []
 
         for test_data in self.val_dataloader:
@@ -550,6 +587,20 @@ class RayPPOTrainer:
             input_texts = [self.tokenizer.decode(ids, skip_special_tokens=True) for ids in input_ids]
             sample_inputs.extend(input_texts)
             sample_uids.extend(test_batch.non_tensor_batch["uid"])
+            if "extra_info" in test_batch.non_tensor_batch:
+                for extra_info in test_batch.non_tensor_batch["extra_info"]:
+                    paths = None
+                    if isinstance(extra_info, dict):
+                        if self.image_key and self.image_key in extra_info:
+                            paths = extra_info.get(self.image_key)
+                        elif "images" in extra_info:
+                            paths = extra_info.get("images")
+                    sample_image_paths.append(paths)
+            else:
+                sample_image_paths.extend([None] * len(input_texts))
+            if "multi_modal_data" in test_batch.batch and "image" in test_batch.batch["multi_modal_data"]:
+                images = test_batch.batch["multi_modal_data"]["image"]
+                sample_images.extend(images)
 
             ground_truths = [
                 item.non_tensor_batch.get("reward_model", {}).get("ground_truth", None) for item in test_batch
@@ -613,11 +664,12 @@ class RayPPOTrainer:
 
             data_source_lst.append(test_batch.non_tensor_batch.get("data_source", ["unknown"] * reward_tensor.shape[0]))
 
-        self._maybe_log_val_generations(inputs=sample_inputs, outputs=sample_outputs, scores=sample_scores)
+        self._maybe_log_val_generations(inputs=sample_inputs, outputs=sample_outputs, scores=sample_scores, images=sample_images, sample_gts=sample_gts)
 
         # dump generations
         val_data_dir = self.config.trainer.get("validation_data_dir", None)
         if val_data_dir:
+            images_to_dump = sample_image_paths if any(path is not None for path in sample_image_paths) else None
             self._dump_generations(
                 inputs=sample_inputs,
                 outputs=sample_outputs,
@@ -625,6 +677,7 @@ class RayPPOTrainer:
                 scores=sample_scores,
                 reward_extra_infos_dict=reward_extra_infos_dict,
                 dump_path=val_data_dir,
+                image_paths=images_to_dump,
             )
 
         for key_info, lst in reward_extra_infos_dict.items():
@@ -648,6 +701,7 @@ class RayPPOTrainer:
                     else:
                         metric_sec = "val-aux"
                     pfx = f"{metric_sec}/{data_source}/{var_name}/{metric_name}"
+                    print(f"Metric: {pfx} = {metric_val}")
                     metric_dict[pfx] = metric_val
 
         if len(sample_turns) > 0:

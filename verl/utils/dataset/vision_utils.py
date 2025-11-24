@@ -39,9 +39,9 @@ def process_image(
         image["image"] = Image.open(BytesIO(image["bytes"]))
 
     if max_pixels is None:
-        max_pixels = 3072 * 3072
-
-    image["max_pixels"] = max_pixels
+        pass
+    else:
+        image["max_pixels"] = max_pixels
 
     return fetch_image(image)
 
