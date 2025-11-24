@@ -70,13 +70,15 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
-  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
-  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+  DATE_TIME="20251123_104204"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_WITH_ECDREACH_FILTERED_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053_filters.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
+  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_WITH_ECDREACH_FILTERED_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053_filters.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
@@ -389,6 +391,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
     trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
+    trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
     reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \

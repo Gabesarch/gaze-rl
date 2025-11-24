@@ -47,15 +47,23 @@ MODE="chartocr-baseqwen2_5vl7b"
 
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
+  # DATE_TIME="20251121_013454"
+
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_STEM_100k_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/train_rl.verl.jsonl"
-  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/val_rl.verl.jsonl"
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_STEM_100k_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/train_rl.verl.jsonl"
+  # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/val_rl.verl.jsonl"
 
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_STEM_100k_Qwen3VL_FILTERED_${DATE_TIME}"
   # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/Qwen3VL_FILTERING_STEM_100k_RL_20251117_053835_filters.verl.jsonl"
   # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/val_rl.verl.jsonl"
+
+  # STEM filter 200k - keep 100k
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_STEM_200k_KEEP100k_Qwen3VL_FILTERED_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_200k/Qwen3VL_FILTERING_STEM_200k_RL_20251120_222742_filters.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/STEM_100k/val_rl.verl.jsonl"
+
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
@@ -372,6 +380,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
     trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
+    trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
     reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \
