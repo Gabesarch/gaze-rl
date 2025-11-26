@@ -44,6 +44,7 @@ cd ..
 # reason-vlm-rl (veRL fork)
 cd reason-vlm-rl
 pip install --no-deps -e .
+pip install --no-cache-dir math-verify[antlr4_13_2] antlr4-python3-runtime==4.9.3 latex2sympy2
 cd ..
 
 # Shared packages / overrides
