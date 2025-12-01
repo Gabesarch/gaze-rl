@@ -1,0 +1,415 @@
+"""Reward helpers that require explicit reward types and support numeric tolerance."""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+from typing import Any
+
+import sympy
+from math_verify import parse, verify
+from math_verify.errors import TimeoutException
+from math_verify.parser import ExprExtractionConfig, LatexExtractionConfig, StringExtractionConfig
+
+__all__ = [
+    "format_reward",
+    "acc_reward",
+    "compute_score",
+    "compute_score_from_data_source",
+]
+
+
+_MAX_TEXT_LEN = 200  # Bound extremely long answers/prompts to avoid expensive Sympy work
+_PARSE_TIMEOUT = 3
+_VERIFY_TIMEOUT = 3
+
+_FORMAT_PATTERN = re.compile(r"<think>.*?</think>\s*<answer>.*?</answer>\s*\Z", re.DOTALL)
+_ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
+_CHOICE_PREFIX_PATTERN = re.compile(r"^[A-Za-z][\.\)]\s*")
+
+_NUMERIC_EXTRACTION_TARGETS = [
+    LatexExtractionConfig(boxed_match_priority=0),
+    ExprExtractionConfig(),
+]
+
+
+def _safe_truncate(text: Any, limit: int = 200) -> str:
+    try:
+        rendered = str(text)
+    except Exception:
+        rendered = "<unprintable>"
+    if len(rendered) > limit:
+        return rendered[: limit - 3] + "..."
+    return rendered
+
+
+def _log_timeout(context: str, truth: Any, pred: Any) -> None:
+    truth_preview = _safe_truncate(truth)
+    pred_preview = _safe_truncate(pred)
+    print(f"[math_verify timeout] {context} | truth={truth_preview!r} | pred={pred_preview!r}")
+
+
+def _is_single_letter_choice(text: str) -> bool:
+    trimmed = text.strip()
+    return len(trimmed) == 1 and trimmed.isalpha()
+
+
+def _extract_answer(predict_str: str) -> str:
+    answer_match = _ANSWER_PATTERN.search(predict_str)
+    candidate = answer_match.group(1).strip() if answer_match else predict_str.strip()
+    candidate = _CHOICE_PREFIX_PATTERN.sub("", candidate)
+    return candidate
+
+
+def _extract_tolerance(extra_info: Any) -> float | None:
+    if not isinstance(extra_info, dict):
+        return None
+    tolerance = extra_info.get("tolerance")
+    if tolerance is None:
+        return None
+    try:
+        tolerance_value = float(tolerance)
+    except (TypeError, ValueError):
+        return None
+    if tolerance_value < 0:
+        return None
+    return tolerance_value
+
+
+def _extract_reward_type(extra_info: Any) -> str | None:
+    if not isinstance(extra_info, dict):
+        return None
+    reward_type = extra_info.get("reward_type")
+    if not isinstance(reward_type, str):
+        return None
+    reward_type = reward_type.strip().lower()
+    allowed = {"string_match", "multiple_choice", "number_list", "web_action", "numeric"}
+    if reward_type in allowed:
+        return reward_type
+    return None
+
+
+def _string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
+    return 1.0 if stripped_predicted == truth else 0.0
+
+
+def _multiple_choice_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
+    try:
+        gold_parsed = parse(
+            truth, extraction_config=[StringExtractionConfig()], parsing_timeout=_PARSE_TIMEOUT
+        )
+        pred_parsed = parse(
+            stripped_predicted,
+            extraction_config=[StringExtractionConfig()],
+            parsing_timeout=_PARSE_TIMEOUT,
+        )
+        gold_target = gold_parsed if gold_parsed else truth
+        pred_target = pred_parsed if pred_parsed else stripped_predicted
+        return (
+            1.0
+            if verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
+            else 0.0
+        )
+    except TimeoutException:
+        _log_timeout("multiple_choice", truth, stripped_predicted)
+        return 0.0
+    except Exception:
+        return 1.0 if stripped_predicted == truth else 0.0
+
+
+_NUMBER_LIST_DISCOUNT = 0.2  # Discount for partially correct permutations
+_NUMBER_PATTERN = re.compile(r"-?\d+")
+
+
+def _parse_number_list(text: str) -> list[int]:
+    return [int(val) for val in _NUMBER_PATTERN.findall(text)]
+
+
+def _number_list_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
+    gold_list = _parse_number_list(truth)
+    pred_list = _parse_number_list(stripped_predicted)
+    if not gold_list or not pred_list:
+        return 0.0
+
+    k = len(gold_list)
+    if len(pred_list) != k:
+        return 0.0
+    if len(set(pred_list)) != k:
+        return 0.0
+    if sorted(pred_list) != sorted(gold_list):
+        return 0.0
+    if pred_list == gold_list:
+        return 1.0
+
+    correct_positions = sum(1 for gold, pred in zip(gold_list, pred_list) if gold == pred)
+    return _NUMBER_LIST_DISCOUNT * (correct_positions / k)
+
+
+def _normalize_web_action_payload(payload: Any) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        return {}
+    return {str(key).upper(): value for key, value in payload.items()}
+
+
+def _load_web_action_payload(payload: Any) -> dict[str, Any]:
+    if isinstance(payload, dict):
+        return _normalize_web_action_payload(payload)
+    if not isinstance(payload, str):
+        return {}
+
+    payload = payload.strip()
+    parsers = (json.loads, ast.literal_eval)
+    for parser in parsers:
+        try:
+            parsed = parser(payload)
+            return _normalize_web_action_payload(parsed)
+        except Exception:
+            continue
+    return {}
+
+
+def _web_action_values_match(gold_value: Any, pred_value: Any) -> bool:
+    if isinstance(gold_value, (int, float)) and isinstance(pred_value, str):
+        try:
+            pred_as_number = float(pred_value)
+            return float(gold_value) == pred_as_number
+        except Exception:
+            pass
+    if isinstance(gold_value, str) and isinstance(pred_value, (int, float)):
+        try:
+            gold_as_number = float(gold_value)
+            return gold_as_number == float(pred_value)
+        except Exception:
+            pass
+    return str(gold_value).strip() == str(pred_value).strip()
+
+
+def _web_action_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
+    gold_payload = _load_web_action_payload(truth)
+    pred_payload = _load_web_action_payload(stripped_predicted)
+    if not gold_payload or not pred_payload:
+        return 0.0
+
+    considered_keys: list[str] = []
+    if "ACTION" in gold_payload:
+        considered_keys.append("ACTION")
+
+    mark_value = gold_payload.get("MARK")
+    ignore_mark = mark_value == -1 or (isinstance(mark_value, str) and mark_value.strip() == "-1")
+    if "MARK" in gold_payload and not ignore_mark:
+        considered_keys.append("MARK")
+
+    value_value = gold_payload.get("VALUE")
+    ignore_value = value_value == "None" or value_value is None
+    if isinstance(value_value, str) and value_value.strip().lower() == "none":
+        ignore_value = True
+    if "VALUE" in gold_payload and not ignore_value:
+        considered_keys.append("VALUE")
+
+    if not considered_keys:
+        return 0.0
+
+    weight = 1.0 / len(considered_keys)
+    reward = 0.0
+    for key in considered_keys:
+        if key in pred_payload and _web_action_values_match(gold_payload.get(key), pred_payload.get(key)):
+            reward += weight
+    return reward
+
+
+def _coerce_float(value: Any) -> float | None:
+    try:
+        return float(value)
+    except Exception:
+        pass
+    try:
+        expr = sympy.sympify(value)
+        if expr.is_real or expr.is_number:
+            evaluated = expr.evalf()
+            return float(evaluated)
+    except Exception:
+        pass
+    return None
+
+
+def _numeric_candidates(text: str) -> list[float]:
+    candidates: list[float] = []
+
+    direct = _coerce_float(text)
+    if direct is not None:
+        candidates.append(direct)
+
+    try:
+        parsed = parse(text, _NUMERIC_EXTRACTION_TARGETS, parsing_timeout=_PARSE_TIMEOUT)
+    except TimeoutException:
+        _log_timeout("numeric_parse", text, text)
+        parsed = None
+    except Exception:
+        parsed = None
+
+    parsed_values: list[Any]
+    if parsed is None:
+        parsed_values = []
+    elif isinstance(parsed, (list, tuple, set)):
+        parsed_values = list(parsed)
+    else:
+        parsed_values = [parsed]
+
+    for value in parsed_values:
+        coerced = _coerce_float(value)
+        if coerced is not None:
+            candidates.append(coerced)
+
+    unique_candidates: list[float] = []
+    for val in candidates:
+        if not any(abs(val - existing) <= 1e-12 for existing in unique_candidates):
+            unique_candidates.append(val)
+    return unique_candidates
+
+
+def grade_numeric(gold: str, pred: str, precision: int = 6, tolerance: float | None = None) -> int:
+    """
+    Returns:
+        1 if pred matches gold numerically,
+        0 if it does not,
+       -1 if parsing/comparison failed.
+    """
+
+    if tolerance is not None:
+        try:
+            tol = float(tolerance)
+        except (TypeError, ValueError):
+            return -1
+        if tol < 0:
+            return -1
+
+        gold_candidates = _numeric_candidates(gold)
+        pred_candidates = _numeric_candidates(pred)
+        if not gold_candidates or not pred_candidates:
+            return -1
+
+        for gold_value in gold_candidates:
+            for pred_value in pred_candidates:
+                diff = abs(gold_value - pred_value)
+                if abs(gold_value) <= 1e-12:
+                    if diff <= tol:
+                        return 1
+                elif diff <= tol * abs(gold_value):
+                    return 1
+        return 0
+
+    try:
+        gold_parsed = parse(
+            gold, _NUMERIC_EXTRACTION_TARGETS, parsing_timeout=_PARSE_TIMEOUT
+        )
+        pred_parsed = parse(
+            pred, _NUMERIC_EXTRACTION_TARGETS, parsing_timeout=_PARSE_TIMEOUT
+        )
+    except TimeoutException:
+        _log_timeout("numeric_parse_verify", gold, pred)
+        return -1
+    except Exception:
+        return -1
+
+    if gold_parsed is None or pred_parsed is None:
+        return -1
+
+    try:
+        verified = verify(
+            gold_parsed,
+            pred_parsed,
+            float_rounding=precision,
+            strict=True,
+            allow_set_relation_comp=False,
+            timeout_seconds=_VERIFY_TIMEOUT,
+        )
+    except TimeoutException:
+        _log_timeout("numeric_verify", gold, pred)
+        return -1
+    except Exception:
+        return -1
+
+    return 1 if verified else 0
+
+
+def _numeric_reward(stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any) -> float:
+    tolerance = _extract_tolerance(extra_info)
+    result = grade_numeric(truth, stripped_predicted, precision=6, tolerance=tolerance)
+    return 1.0 if result == 1 else 0.0
+
+
+def format_reward(predict_str: str) -> float:
+    if not predict_str:
+        return 0.0
+
+    if not re.fullmatch(_FORMAT_PATTERN, predict_str):
+        return 0.0
+
+    answer_text = _extract_answer(predict_str).strip()
+    return 1.0 if answer_text else 0.0
+
+
+def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, extra_info=None) -> float:  # noqa: ARG001
+    raw_predicted = _extract_answer(predict_str)
+    stripped_predicted = raw_predicted.strip()
+    if not stripped_predicted:
+        return 0.0
+
+    truth = ground_truth.strip()
+    if len(stripped_predicted) > _MAX_TEXT_LEN or len(truth) > _MAX_TEXT_LEN:
+        if stripped_predicted == truth:
+            return 1.0
+        return 0.0
+
+    reward_type = _extract_reward_type(extra_info)
+    if not reward_type:
+        print(f"[acc_reward] Missing or invalid reward_type in extra_info: {extra_info!r}")
+    reward_handlers = {
+        "string_match": _string_match_reward,
+        "multiple_choice": _multiple_choice_reward,
+        "number_list": _number_list_reward,
+        "web_action": _web_action_reward,
+        "numeric": _numeric_reward,
+    }
+    handler = reward_handlers.get(reward_type)
+    if not handler:
+        return 0.0
+
+    try:
+        return handler(stripped_predicted, truth, extra_info=extra_info)
+    except Exception:
+        return 0.0
+
+
+def compute_score(
+    predict_str: str,
+    ground_truth: str,
+    use_boxed: bool = False,
+    format_score: float = 0.5,
+    extra_info=None,
+) -> dict[str, float]:
+    predict_str = str(predict_str)
+    ground_truth = str(ground_truth)
+    accuracy = acc_reward(predict_str, ground_truth, use_boxed=use_boxed, extra_info=extra_info)
+    formatting = format_reward(predict_str)
+    score = (1.0 - format_score) * accuracy + format_score * formatting
+    return {
+        "score": score,
+        "accuracy": accuracy,
+        "format": formatting,
+    }
+
+
+def compute_score_from_data_source(
+    data_source: str,  # noqa: ARG001
+    solution_str: str,
+    ground_truth: str,
+    extra_info=None,
+    use_boxed: bool = False,
+    format_score: float = 0.5,
+    **_: dict,
+) -> dict[str, float]:
+    """Adapter for custom_reward_function configs that expect default signature."""
+
+    return compute_score(solution_str, ground_truth, use_boxed=use_boxed, format_score=format_score, extra_info=extra_info)
