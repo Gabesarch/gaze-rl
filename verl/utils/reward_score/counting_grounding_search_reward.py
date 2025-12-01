@@ -12,6 +12,7 @@ Reward = format_score × format + (1 − format_score) × accuracy (format_score
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Dict, List, Optional, Any, Tuple
 
@@ -32,6 +33,9 @@ GROUNDING_COMPONENT_WEIGHTS = {
     "penalty": 0.5,
 }
 GROUNDING_IOU_THRESHOLD = 0.5
+
+# Default assumes Qwen2.5 outputs absolute pixels; enable env var for legacy Qwen3 normalized coords.
+ASSUME_QWEN_NORMALIZED_BBOX = os.getenv("CGS_QWEN_BBOX_NORMALIZED", "0").lower() not in {"0", "false", "no"}
 
 # ============================================================================
 # Format Checking (from string_match.py)
@@ -206,6 +210,7 @@ def _convert_bbox_coords(
 
     if img_width and img_height:
         max_coord = max(coords)
+        min_coord = min(coords)
         if 0.0 <= max_coord <= 1.0:
             x_min, y_min, x_max, y_max = coords
             coords = [
@@ -213,6 +218,19 @@ def _convert_bbox_coords(
                 y_min * img_height,
                 x_max * img_width,
                 y_max * img_height,
+            ]
+        elif (
+            ASSUME_QWEN_NORMALIZED_BBOX
+            and 0.0 <= min_coord
+            and max_coord <= 1000.0
+        ):
+            # Qwen (2.5/3.0) style normalized coords in 0-1000 range.
+            x_min, y_min, x_max, y_max = coords
+            coords = [
+                (x_min / 1000.0) * img_width,
+                (y_min / 1000.0) * img_height,
+                (x_max / 1000.0) * img_width,
+                (y_max / 1000.0) * img_height,
             ]
 
     x1, y1, x2, y2 = coords
@@ -571,6 +589,8 @@ TASK_TYPE_MAP = {
     'tallyqa': 'counting',
     'oodvqa': 'counting',
     'objects365_counting': 'counting',
+    'multihop': 'counting',
+    'pixmo': 'counting',
 
     # Grounding tasks
     'refcocog': 'grounding',

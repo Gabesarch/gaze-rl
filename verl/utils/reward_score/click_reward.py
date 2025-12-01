@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Clicking reward: does the predicted point fall inside the GT bbox?"""
+
+from __future__ import annotations
+
+import os
+from typing import Any, Dict, List, Optional
+
+import numpy as np
+
+from verl.utils.reward_score import grounding_reward
+from verl.utils.reward_score import string_match
+
+__all__ = [
+    "compute_score",
+    "compute_score_from_data_source",
+]
+
+
+def _parse_point_prediction(text: str, img_width: int, img_height: int) -> Optional[np.ndarray]:
+    parsed = grounding_reward.parse_json_from_text(text)
+    if not parsed or len(parsed) == 0:
+        return None
+    item = parsed[0]
+    if not isinstance(item, dict):
+        return None
+    point_coords = item.get("point_2d")
+    if not point_coords or not isinstance(point_coords, list) or len(point_coords) != 2:
+        return None
+    try:
+        x_raw, y_raw = float(point_coords[0]), float(point_coords[1])
+    except (ValueError, TypeError):
+        return None
+
+    # Heuristic: accept absolute pixels if they already fit the image.
+    if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
+        return np.array([x_raw, y_raw], dtype=float)
+
+    # Accept normalized [0,1].
+    if 0.0 <= x_raw <= 1.0 and 0.0 <= y_raw <= 1.0:
+        return np.array([x_raw * img_width, y_raw * img_height], dtype=float)
+
+    # Fall back to Qwen 0-1000 normalized coordinates.
+    assume_norm = os.getenv("CGS_QWEN_POINT_NORMALIZED", "0").lower() not in {"0", "false", "no"}
+    if assume_norm and 0.0 <= x_raw <= 1000.0 and 0.0 <= y_raw <= 1000.0:
+        return grounding_reward.convert_qwen_point_to_standard([x_raw, y_raw], img_width, img_height)
+
+    return None
+
+
+def _parse_ground_truth_bboxes(gt_answer: str) -> List[np.ndarray]:
+    return [item["bbox"] for item in grounding_reward.parse_ground_truth_items(gt_answer)]
+
+
+def _point_in_bbox(point: np.ndarray, bbox: np.ndarray) -> bool:
+    x, y = point
+    x1, y1, x2, y2 = bbox
+    return x1 <= x <= x2 and y1 <= y <= y2
+
+
+def compute_score(
+    predict_str: str,
+    ground_truth: str,
+    image_path: Optional[str],
+    format_score: float = 0.5,
+) -> float:
+    format_r = string_match.format_reward(predict_str)
+    if image_path is None:
+        return format_score * format_r
+
+    try:
+        img_width, img_height = grounding_reward.get_image_dimensions(image_path)
+    except Exception:
+        return format_score * format_r
+
+    pred_point = _parse_point_prediction(predict_str, img_width, img_height)
+    if pred_point is None:
+        acc_r = 0.0
+    else:
+        gt_bboxes = _parse_ground_truth_bboxes(ground_truth)
+        if not gt_bboxes:
+            acc_r = 0.0
+        else:
+            acc_r = 1.0 if _point_in_bbox(pred_point, gt_bboxes[0]) else 0.0
+
+    total = (1.0 - format_score) * acc_r + format_score * format_r
+    return float(total)
+
+
+def compute_score_from_data_source(
+    data_source: str,
+    solution_str: str,
+    ground_truth: str,
+    extra_info: Optional[Dict] = None,
+    format_score: float = 0.5,
+    **kwargs: Dict[str, Any],
+) -> float:
+    image_path = None
+    if extra_info is not None:
+        images = extra_info.get("images", [])
+        if images:
+            image_path = images[0]
+    return compute_score(
+        predict_str=solution_str,
+        ground_truth=ground_truth,
+        image_path=image_path,
+        format_score=format_score,
+    )
