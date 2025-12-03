@@ -37,7 +37,7 @@ SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 # ALGORITHM_TAG="DAPO_lr1e-5"
 # ALGORITHM_TAG="DAPO_lr2e-6"
 # ALGORITHM_TAG="DAPO_lr7e-6"
-ALGORITHM_TAG="DAPO_fp16_math_verify_cliphighp4"
+ALGORITHM_TAG="DAPO_fp16_math_verify"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
@@ -246,8 +246,7 @@ LOSS_AGG_MODE="token-mean"
 ADV_ESTIMATOR=grpo
 LOSS_MODE=vanilla
 CLIP_RATIO_LOW=0.2
-# CLIP_RATIO_HIGH=0.28 
-CLIP_RATIO_HIGH=0.4
+CLIP_RATIO_HIGH=0.28 
 
 # # GSPO
 # ADV_ESTIMATOR=grpo
