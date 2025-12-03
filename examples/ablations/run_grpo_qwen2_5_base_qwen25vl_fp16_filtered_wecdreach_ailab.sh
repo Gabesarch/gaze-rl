@@ -48,14 +48,6 @@ MODE="chartocr-baseqwen2_5vl7b"
 
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
-  # DATE_TIME="20251023_132919"
-  # DATE_TIME="20251104_103247"
-  # DATE_TIME="20251105_113837"
-  # DATE_TIME="20251108_233938"
-  # DATE_TIME="20251124_095651"
-  # DATE_TIME="20251126_183207"
-  DATE_TIME="20251128_145049"
-
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
