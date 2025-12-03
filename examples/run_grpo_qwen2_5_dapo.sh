@@ -19,23 +19,11 @@ source "./set_paths.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
-# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match.py"
-# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/string_match_wtolerance.py"
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_unified_wtolerance.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type.py"
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
-# ALGORITHM_TAG="DAPO_w_dynamic_sampling"
-# ALGORITHM_TAG="DAPO_wo_overlong_penalty"
-# ALGORITHM_TAG="DAPO_off_policy_k4"
-# ALGORITHM_TAG="GSPO"
-# ALGORITHM_TAG="DAPO_freeze_vision_tower"
-# ALGORITHM_TAG="DAPO_lr5e-7"
-# ALGORITHM_TAG="DAPO_lr5e-6"
-# ALGORITHM_TAG="DAPO_lr1e-5"
-# ALGORITHM_TAG="DAPO_lr2e-6"
-# ALGORITHM_TAG="DAPO_lr7e-6"
 ALGORITHM_TAG="DAPO_fp16"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
@@ -73,9 +61,14 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_FILTERED_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_100k_RL_20251107_075330/Qwen3VL_FILTERING_Chart_and_OCR_HARD_100k_RL_20251107_075330_filters.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_FILTERED_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_100k_RL_20251107_075330/Qwen3VL_FILTERING_Chart_and_OCR_HARD_100k_RL_20251107_075330_filters.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+
+  # filter 200k, keep 100k, answer filtering
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_200k_CRITERIONFILTER_ANSWERFILTER_KEEP100k_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_200k/Qwen3VL_CRITERIONFILTER_ANSWERFILTER_Chart_and_OCR_HARD_WITH_ECDREACH_200k_KEEP100k_RL_20251120_223232_filters.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_200k/Qwen3VL_CRITERIONFILTER_ANSWERFILTER_Chart_and_OCR_HARD_WITH_ECDREACH_200k_KEEP100k_RL_20251120_223232_filters_val.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
@@ -199,8 +192,6 @@ MAX_NUM_GEN_BATCHES=5
 # MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-3B-Instruct"
 
 # Actor Training Parameters
-# ACTOR_LR=5e-6 # best LR for qwen3vl distilled
-# ACTOR_LR=5e-7 # best LR for qwen3vl distilled
 ACTOR_LR=1e-6 # best LR for qwen3vl distilled
 ACTOR_PPO_MINI_BATCH_SIZE=128
 ACTOR_USE_DYNAMIC_BSZ=True

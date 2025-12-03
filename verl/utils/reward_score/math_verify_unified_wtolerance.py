@@ -23,6 +23,10 @@ __all__ = [
 ]
 
 
+_MAX_TEXT_LEN = 2000  # Bound extremely long answers/prompts to avoid expensive Sympy work
+_PARSE_TIMEOUT = 1
+_VERIFY_TIMEOUT = 1
+
 _FORMAT_PATTERN = re.compile(r"<think>.*?</think>\s*<answer>.*?</answer>\s*\Z", re.DOTALL)
 _ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
 _CHOICE_PREFIX_PATTERN = re.compile(r"^[A-Za-z][\.\)]\s*")
@@ -89,11 +93,21 @@ def _string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> float
 
 def _multiple_choice_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
     try:
-        gold_parsed = parse(truth, extraction_config=[StringExtractionConfig()])
-        pred_parsed = parse(stripped_predicted, extraction_config=[StringExtractionConfig()])
+        gold_parsed = parse(
+            truth, extraction_config=[StringExtractionConfig()], parsing_timeout=_PARSE_TIMEOUT
+        )
+        pred_parsed = parse(
+            stripped_predicted,
+            extraction_config=[StringExtractionConfig()],
+            parsing_timeout=_PARSE_TIMEOUT,
+        )
         gold_target = gold_parsed if gold_parsed else truth
         pred_target = pred_parsed if pred_parsed else stripped_predicted
-        return 1.0 if verify(gold_target, pred_target) else 0.0
+        return (
+            1.0
+            if verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
+            else 0.0
+        )
     except TimeoutException:
         _log_timeout("multiple_choice", truth, stripped_predicted)
         return 0.0
@@ -210,15 +224,23 @@ def _default_acc_reward(
     truth_for_parse = truth
 
     try:
-        gold_parsed = parse(truth_for_parse)
+        gold_parsed = parse(truth_for_parse, parsing_timeout=_PARSE_TIMEOUT)
         mcq_mode = False
         if not gold_parsed and _is_single_letter_choice(truth):
-            gold_parsed = parse(truth, extraction_config=[StringExtractionConfig()])
+            gold_parsed = parse(
+                truth,
+                extraction_config=[StringExtractionConfig()],
+                parsing_timeout=_PARSE_TIMEOUT,
+            )
             mcq_mode = bool(gold_parsed)
 
-        pred_parsed = parse(stripped_predicted)
+        pred_parsed = parse(stripped_predicted, parsing_timeout=_PARSE_TIMEOUT)
         if not pred_parsed and mcq_mode:
-            pred_parsed = parse(stripped_predicted, extraction_config=[StringExtractionConfig()])
+            pred_parsed = parse(
+                stripped_predicted,
+                extraction_config=[StringExtractionConfig()],
+                parsing_timeout=_PARSE_TIMEOUT,
+            )
 
         gold_target = gold_parsed if gold_parsed else truth
         pred_target = pred_parsed if pred_parsed else stripped_predicted
@@ -229,7 +251,7 @@ def _default_acc_reward(
         pred_target = stripped_predicted
 
     try:
-        verified = verify(gold_target, pred_target)
+        verified = verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
     except TimeoutException:
         _log_timeout("default_verify", truth, stripped_predicted)
         verified = False
@@ -324,6 +346,11 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
         return 0.0
 
     truth = ground_truth.strip()
+    if len(stripped_predicted) > _MAX_TEXT_LEN or len(truth) > _MAX_TEXT_LEN:
+        if stripped_predicted == truth:
+            return 1.0
+        return 0.0
+
     reward_type = _extract_reward_type(extra_info)
     reward_handlers = {
         "string_match": _string_match_reward,

@@ -2,10 +2,10 @@
 #SBATCH --job-name=verl_grpo_qwen2_5
 #SBATCH --nodes=1 
 #SBATCH --mem=918G
-#SBATCH --cpus-per-task=96
+#SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
 #SBATCH --time=48:00:00
-#SBATCH --partition=pli-c
+#SBATCH --partition=ailab
 #SBATCH --exclusive
 #SBATCH --output=slurm/output/output_%j.log
 #SBATCH --error=slurm/error/error_%j.log
@@ -73,7 +73,7 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   DATE_TIME="20251123_104204"
 
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
-  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.jsonl"
+  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.filtered.jsonl"
   VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
 
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_WITH_ECDREACH_FILTERED_${DATE_TIME}"
