@@ -27,6 +27,7 @@ _VERIFY_TIMEOUT = 3
 _FORMAT_PATTERN = re.compile(r"<think>.*?</think>\s*<answer>.*?</answer>\s*\Z", re.DOTALL)
 _ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
 _CHOICE_PREFIX_PATTERN = re.compile(r"^[A-Za-z][\.\)]\s*")
+_NON_ALNUM_PATTERN = re.compile(r"[\W_]+")
 
 _NUMERIC_EXTRACTION_TARGETS = [
     LatexExtractionConfig(boxed_match_priority=0),
@@ -84,38 +85,49 @@ def _extract_reward_type(extra_info: Any) -> str | None:
     if not isinstance(reward_type, str):
         return None
     reward_type = reward_type.strip().lower()
-    allowed = {"string_match", "multiple_choice", "number_list", "web_action", "numeric"}
+    allowed = {"string_match", "multiple_choice", "number_list", "web_action", "numeric", "list_string_match"}
     if reward_type in allowed:
         return reward_type
     return None
 
 
 def _string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
-    return 1.0 if stripped_predicted == truth else 0.0
+    normalized_pred = _normalize_text_for_match(stripped_predicted)
+    normalized_truth = _normalize_text_for_match(truth)
+    if not normalized_pred or not normalized_truth:
+        return 0.0
+    return 1.0 if normalized_pred == normalized_truth else 0.0
+
+
+# def _multiple_choice_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
+#     try:
+#         gold_parsed = parse(
+#             truth, extraction_config=[StringExtractionConfig()], parsing_timeout=_PARSE_TIMEOUT
+#         )
+#         pred_parsed = parse(
+#             stripped_predicted,
+#             extraction_config=[StringExtractionConfig()],
+#             parsing_timeout=_PARSE_TIMEOUT,
+#         )
+#         gold_target = gold_parsed if gold_parsed else truth
+#         pred_target = pred_parsed if pred_parsed else stripped_predicted
+#         return (
+#             1.0
+#             if verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
+#             else 0.0
+#         )
+#     except TimeoutException:
+#         _log_timeout("multiple_choice", truth, stripped_predicted)
+#         return 0.0
+#     except Exception:
+#         return 1.0 if stripped_predicted == truth else 0.0
 
 
 def _multiple_choice_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
-    try:
-        gold_parsed = parse(
-            truth, extraction_config=[StringExtractionConfig()], parsing_timeout=_PARSE_TIMEOUT
-        )
-        pred_parsed = parse(
-            stripped_predicted,
-            extraction_config=[StringExtractionConfig()],
-            parsing_timeout=_PARSE_TIMEOUT,
-        )
-        gold_target = gold_parsed if gold_parsed else truth
-        pred_target = pred_parsed if pred_parsed else stripped_predicted
-        return (
-            1.0
-            if verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
-            else 0.0
-        )
-    except TimeoutException:
-        _log_timeout("multiple_choice", truth, stripped_predicted)
-        return 0.0
-    except Exception:
-        return 1.0 if stripped_predicted == truth else 0.0
+    truth = str(parse(
+            truth, extraction_config=[StringExtractionConfig(strings=("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"))], parsing_timeout=_PARSE_TIMEOUT
+        )[0])
+    return _string_match_reward(stripped_predicted, truth, **_)
 
 
 _NUMBER_LIST_DISCOUNT = 0.2  # Discount for partially correct permutations
@@ -216,6 +228,44 @@ def _web_action_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
         if key in pred_payload and _web_action_values_match(gold_payload.get(key), pred_payload.get(key)):
             reward += weight
     return reward
+
+
+def _normalize_text_for_match(text: Any) -> str:
+    normalized = str(text).lower()
+    normalized = _NON_ALNUM_PATTERN.sub(" ", normalized)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _coerce_truth_to_list(truth: Any) -> list[str]:
+    if isinstance(truth, (list, tuple, set)):
+        return [str(item) for item in truth]
+    if isinstance(truth, str):
+        candidate = truth.strip()
+        if not candidate:
+            return []
+        try:
+            parsed = ast.literal_eval(candidate)
+            if isinstance(parsed, (list, tuple, set)):
+                return [str(item) for item in parsed]
+        except Exception:
+            pass
+        return [candidate]
+    return [str(truth)]
+
+
+def _list_string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
+    normalized_pred = _normalize_text_for_match(stripped_predicted)
+    if not normalized_pred:
+        return 0.0
+
+    truth_items = _coerce_truth_to_list(truth)
+    if not truth_items:
+        return 0.0
+
+    for truth_item in truth_items:
+        if normalized_pred == _normalize_text_for_match(truth_item):
+            return 1.0
+    return 0.0
 
 
 def _coerce_float(value: Any) -> float | None:
@@ -371,6 +421,7 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
         "number_list": _number_list_reward,
         "web_action": _web_action_reward,
         "numeric": _numeric_reward,
+        "list_string_match": _list_string_match_reward,
     }
     handler = reward_handlers.get(reward_type)
     if not handler:
