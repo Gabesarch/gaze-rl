@@ -1,7 +1,7 @@
 #!/bin/bash
 #SBATCH --job-name=verl_dapo_cgs
 #SBATCH --nodes=1 
-#SBATCH --mem=748G
+#SBATCH --mem=1400G
 #SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
 #SBATCH --time=72:00:00
