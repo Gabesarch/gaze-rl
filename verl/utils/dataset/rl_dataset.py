@@ -401,9 +401,8 @@ class RLHFDataset(Dataset):
         reward_type = reward_type.lower()
         if reward_type == "grounding":
             new_text = (
-                'Report bounding box coordinates in JSON format: {"bbox_2d": [x1, y1, x2, y2]}. '
-                "For a single object, return one array element; for multiple objects, return one element per object "
-                "in the array."
+                'Output the bounding box(es) in a JSON array format: [{\"bbox_2d\": [x_min, y_min, x_max, y_max]. '
+                "For a single object, return one array element; for multiple objects, return one element per object in the array."
             )
             pattern = r"Output the bounding box\(es\) in a JSON array format:.*?array\."
             if re.search(pattern, text, flags=re.DOTALL):
@@ -413,7 +412,9 @@ class RLHFDataset(Dataset):
                 return re.sub(pattern, new_text, text, flags=re.DOTALL)
             return text
         if reward_type == "clicking":
-            new_text = 'Report point coordinates in JSON format: {"point_2d": [x, y]}'
+
+            new_text = 'Output the point in a JSON array format: [{\"point_2d\": [x, y]}].'
+
             pattern = r"Output the point in a JSON array format:.*?origin at top-left\."
             if re.search(pattern, text, flags=re.DOTALL):
                 return re.sub(pattern, new_text, text, flags=re.DOTALL)
