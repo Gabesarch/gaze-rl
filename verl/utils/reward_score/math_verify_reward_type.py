@@ -11,6 +11,7 @@ import sympy
 from math_verify import parse, verify
 from math_verify.errors import TimeoutException
 from math_verify.parser import ExprExtractionConfig, LatexExtractionConfig, StringExtractionConfig
+from verl.utils.reward_score import click_reward, grounding_reward
 
 __all__ = [
     "format_reward",
@@ -85,9 +86,34 @@ def _extract_reward_type(extra_info: Any) -> str | None:
     if not isinstance(reward_type, str):
         return None
     reward_type = reward_type.strip().lower()
-    allowed = {"string_match", "multiple_choice", "number_list", "web_action", "numeric", "list_string_match"}
+    allowed = {
+        "string_match",
+        "multiple_choice",
+        "number_list",
+        "web_action",
+        "numeric",
+        "list_string_match",
+        "counting",
+        "search",
+        "grounding",
+        "clicking",
+    }
     if reward_type in allowed:
         return reward_type
+    return None
+
+
+def _extract_image_path(extra_info: Any) -> str | None:
+    if not isinstance(extra_info, dict):
+        return None
+    images = extra_info.get("images")
+    if isinstance(images, (list, tuple)) and images:
+        first = images[0]
+        if isinstance(first, str):
+            return first
+    image_path = extra_info.get("image_path") or extra_info.get("image")
+    if isinstance(image_path, str):
+        return image_path
     return None
 
 
@@ -389,6 +415,52 @@ def _numeric_reward(stripped_predicted: str, truth: str, *, extra_info: Any | No
     return 1.0 if result == 1 else 0.0
 
 
+def _grounding_reward(stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any) -> float:
+    image_path = _extract_image_path(extra_info)
+    component_weights = dict(grounding_reward.GROUNDING_COMPONENT_WEIGHTS)
+    iou_threshold = grounding_reward.GROUNDING_IOU_THRESHOLD
+
+    if isinstance(extra_info, dict):
+        weights_override = extra_info.get("grounding_component_weights") or extra_info.get("component_weights")
+        if isinstance(weights_override, dict):
+            numeric_overrides = {k: float(v) for k, v in weights_override.items() if isinstance(v, (int, float))}
+            if numeric_overrides:
+                component_weights.update(numeric_overrides)
+        iou_override = extra_info.get("iou_threshold")
+        try:
+            if iou_override is not None:
+                iou_threshold = float(iou_override)
+        except (TypeError, ValueError):
+            pass
+
+    try:
+        return float(
+            grounding_reward.compute_score_accuracy(
+                predict_str=stripped_predicted,
+                ground_truth=truth,
+                image_path=image_path,
+                component_weights=component_weights,
+                iou_threshold=iou_threshold,
+            )
+        )
+    except Exception:
+        return 0.0
+
+
+def _clicking_reward(stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any) -> float:
+    image_path = _extract_image_path(extra_info)
+    try:
+        return float(
+            click_reward.compute_score_accuracy(
+                predict_str=stripped_predicted,
+                ground_truth=truth,
+                image_path=image_path,
+            )
+        )
+    except Exception:
+        return 0.0
+
+
 def format_reward(predict_str: str) -> float:
     if not predict_str:
         return 0.0
@@ -422,6 +494,10 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
         "web_action": _web_action_reward,
         "numeric": _numeric_reward,
         "list_string_match": _list_string_match_reward,
+        "counting": _string_match_reward,
+        "search": _string_match_reward,
+        "grounding": _grounding_reward,
+        "clicking": _clicking_reward,
     }
     handler = reward_handlers.get(reward_type)
     if not handler:

@@ -35,6 +35,7 @@ _TASK_TYPE_MAP: Dict[str, str] = {
     "mobile": "clicking",
     "web": "clicking",
     "desktop": "clicking",
+    "osatlas": "clicking",
 }
 
 

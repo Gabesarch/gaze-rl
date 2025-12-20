@@ -12,6 +12,7 @@ from verl.utils.reward_score import grounding_reward
 from verl.utils.reward_score import string_match
 
 __all__ = [
+    "compute_score_accuracy",
     "compute_score",
     "compute_score_from_data_source",
 ]
@@ -58,6 +59,31 @@ def _point_in_bbox(point: np.ndarray, bbox: np.ndarray) -> bool:
     return x1 <= x <= x2 and y1 <= y <= y2
 
 
+def compute_score_accuracy(
+    predict_str: str,
+    ground_truth: str,
+    image_path: Optional[str],
+) -> float:
+    """Return only the clicking accuracy (no format weighting)."""
+    if image_path is None:
+        return 0.0
+
+    try:
+        img_width, img_height = grounding_reward.get_image_dimensions(image_path)
+    except Exception:
+        return 0.0
+
+    pred_point = _parse_point_prediction(predict_str, img_width, img_height)
+    if pred_point is None:
+        return 0.0
+
+    gt_bboxes = _parse_ground_truth_bboxes(ground_truth)
+    if not gt_bboxes:
+        return 0.0
+
+    return float(1.0 if _point_in_bbox(pred_point, gt_bboxes[0]) else 0.0)
+
+
 def compute_score(
     predict_str: str,
     ground_truth: str,
@@ -65,24 +91,7 @@ def compute_score(
     format_score: float = 0.5,
 ) -> float:
     format_r = string_match.format_reward(predict_str)
-    if image_path is None:
-        return format_score * format_r
-
-    try:
-        img_width, img_height = grounding_reward.get_image_dimensions(image_path)
-    except Exception:
-        return format_score * format_r
-
-    pred_point = _parse_point_prediction(predict_str, img_width, img_height)
-    if pred_point is None:
-        acc_r = 0.0
-    else:
-        gt_bboxes = _parse_ground_truth_bboxes(ground_truth)
-        if not gt_bboxes:
-            acc_r = 0.0
-        else:
-            acc_r = 1.0 if _point_in_bbox(pred_point, gt_bboxes[0]) else 0.0
-
+    acc_r = compute_score_accuracy(predict_str, ground_truth, image_path)
     total = (1.0 - format_score) * acc_r + format_score * format_r
     return float(total)
 

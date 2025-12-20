@@ -275,6 +275,9 @@ class RLHFDataset(Dataset):
                         )
                     )
 
+            print("Start filtering overlong prompts...")
+            len_before = len(dataframe)
+
             dataframe = dataframe.filter(
                 lambda doc: doc2len(doc) <= self.max_prompt_length,
                 num_proc=self.num_workers,
@@ -282,6 +285,7 @@ class RLHFDataset(Dataset):
             )
 
             print(f"filter dataset len: {len(dataframe)}")
+            print(f"Filtered {len_before - len(dataframe)} overlong prompts.")
         return dataframe
 
     def resume_dataset_state(self):

@@ -21,6 +21,7 @@ __all__ = [
     "parse_ground_truth_items",
     "evaluate_detections_hungarian",
     "grounding_component_score",
+    "compute_score_accuracy",
     "compute_score",
     "compute_score_from_data_source",
 ]
@@ -305,6 +306,26 @@ def compute_score(
     component_score = grounding_component_score(pred_items, gt_items, component_weights, iou_threshold)
     total = format_score * format_r + (1.0 - format_score) * component_score
     return float(np.clip(total, 0.0, 1.0))
+
+
+def compute_score_accuracy(
+    predict_str: str,
+    ground_truth: str,
+    image_path: Optional[str],
+    component_weights: Dict[str, float] | None = None,
+    iou_threshold: float = GROUNDING_IOU_THRESHOLD,
+) -> float:
+    """Return only the grounding component score (no format weighting)."""
+    if component_weights is None:
+        component_weights = GROUNDING_COMPONENT_WEIGHTS
+
+    if image_path is None:
+        return 0.0
+
+    pred_items = parse_prediction_items(predict_str, image_path)
+    gt_items = parse_ground_truth_items(ground_truth)
+    component_score = grounding_component_score(pred_items, gt_items, component_weights, iou_threshold)
+    return float(np.clip(component_score, 0.0, 1.0))
 
 
 def compute_score_from_data_source(
