@@ -117,6 +117,35 @@ def _extract_image_path(extra_info: Any) -> str | None:
     return None
 
 
+def _extract_image_size(extra_info: Any) -> tuple[int, int] | None:
+    if not isinstance(extra_info, dict):
+        return None
+    image_sizes = extra_info.get("image_sizes") or extra_info.get("image_size")
+    if isinstance(image_sizes, list) and image_sizes:
+        image_size = image_sizes[0]
+    else:
+        image_size = image_sizes
+    if isinstance(image_size, dict):
+        width = image_size.get("width")
+        height = image_size.get("height")
+        if isinstance(width, (int, float)) and isinstance(height, (int, float)):
+            return int(width), int(height)
+        return None
+    if isinstance(image_size, (list, tuple)) and len(image_size) == 2:
+        width, height = image_size
+        if isinstance(width, (int, float)) and isinstance(height, (int, float)):
+            return int(width), int(height)
+    return None
+
+
+def _extract_normalize_bbox_to_1000(extra_info: Any) -> bool | None:
+    if not isinstance(extra_info, dict):
+        return None
+    if "normalize_bbox_to_1000" in extra_info:
+        return bool(extra_info.get("normalize_bbox_to_1000"))
+    return None
+
+
 def _string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
     normalized_pred = _normalize_text_for_match(stripped_predicted)
     normalized_truth = _normalize_text_for_match(truth)
@@ -417,6 +446,8 @@ def _numeric_reward(stripped_predicted: str, truth: str, *, extra_info: Any | No
 
 def _grounding_reward(stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any) -> float:
     image_path = _extract_image_path(extra_info)
+    image_size = _extract_image_size(extra_info)
+    assume_qwen_normalized = _extract_normalize_bbox_to_1000(extra_info)
     component_weights = dict(grounding_reward.GROUNDING_COMPONENT_WEIGHTS)
     iou_threshold = grounding_reward.GROUNDING_IOU_THRESHOLD
 
@@ -441,6 +472,8 @@ def _grounding_reward(stripped_predicted: str, truth: str, *, extra_info: Any | 
                 image_path=image_path,
                 component_weights=component_weights,
                 iou_threshold=iou_threshold,
+                image_size=image_size,
+                assume_qwen_normalized=assume_qwen_normalized,
             )
         )
     except Exception:
@@ -449,12 +482,16 @@ def _grounding_reward(stripped_predicted: str, truth: str, *, extra_info: Any | 
 
 def _clicking_reward(stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any) -> float:
     image_path = _extract_image_path(extra_info)
+    image_size = _extract_image_size(extra_info)
+    assume_qwen_normalized = _extract_normalize_bbox_to_1000(extra_info)
     try:
         return float(
             click_reward.compute_score_accuracy(
                 predict_str=stripped_predicted,
                 ground_truth=truth,
                 image_path=image_path,
+                image_size=image_size,
+                assume_qwen_normalized=assume_qwen_normalized,
             )
         )
     except Exception:

@@ -18,7 +18,12 @@ __all__ = [
 ]
 
 
-def _parse_point_prediction(text: str, img_width: int, img_height: int) -> Optional[np.ndarray]:
+def _parse_point_prediction(
+    text: str,
+    img_width: int,
+    img_height: int,
+    assume_qwen_normalized: Optional[bool] = None,
+) -> Optional[np.ndarray]:
     parsed = grounding_reward.parse_json_from_text(text)
     if not parsed or len(parsed) == 0:
         return None
@@ -42,15 +47,32 @@ def _parse_point_prediction(text: str, img_width: int, img_height: int) -> Optio
         return np.array([x_raw * img_width, y_raw * img_height], dtype=float)
 
     # Fall back to Qwen 0-1000 normalized coordinates.
-    assume_norm = os.getenv("CGS_QWEN_POINT_NORMALIZED", "0").lower() not in {"0", "false", "no"}
+    assume_norm = (
+        os.getenv("CGS_QWEN_POINT_NORMALIZED", "0").lower() not in {"0", "false", "no"}
+        if assume_qwen_normalized is None
+        else assume_qwen_normalized
+    )
     if assume_norm and 0.0 <= x_raw <= 1000.0 and 0.0 <= y_raw <= 1000.0:
         return grounding_reward.convert_qwen_point_to_standard([x_raw, y_raw], img_width, img_height)
 
     return None
 
 
-def _parse_ground_truth_bboxes(gt_answer: str) -> List[np.ndarray]:
-    return [item["bbox"] for item in grounding_reward.parse_ground_truth_items(gt_answer)]
+def _parse_ground_truth_bboxes(
+    gt_answer: str,
+    img_width: Optional[int] = None,
+    img_height: Optional[int] = None,
+    assume_qwen_normalized: Optional[bool] = None,
+) -> List[np.ndarray]:
+    return [
+        item["bbox"]
+        for item in grounding_reward.parse_ground_truth_items(
+            gt_answer,
+            img_width=img_width,
+            img_height=img_height,
+            assume_qwen_normalized=assume_qwen_normalized,
+        )
+    ]
 
 
 def _point_in_bbox(point: np.ndarray, bbox: np.ndarray) -> bool:
@@ -63,21 +85,37 @@ def compute_score_accuracy(
     predict_str: str,
     ground_truth: str,
     image_path: Optional[str],
+    image_size: Optional[tuple[int, int]] = None,
+    assume_qwen_normalized: Optional[bool] = None,
 ) -> float:
     """Return only the clicking accuracy (no format weighting)."""
-    if image_path is None:
-        return 0.0
+    img_width, img_height = grounding_reward._coerce_image_size(image_size)
+    if img_width is None or img_height is None:
+        if image_path is None:
+            return 0.0
+        try:
+            img_width, img_height = grounding_reward.get_image_dimensions(image_path)
+        except Exception:
+            return 0.0
 
-    try:
-        img_width, img_height = grounding_reward.get_image_dimensions(image_path)
-    except Exception:
-        return 0.0
-
-    pred_point = _parse_point_prediction(predict_str, img_width, img_height)
+    pred_point = _parse_point_prediction(
+        predict_str,
+        img_width,
+        img_height,
+        assume_qwen_normalized=assume_qwen_normalized,
+    )
     if pred_point is None:
         return 0.0
 
-    gt_bboxes = _parse_ground_truth_bboxes(ground_truth)
+    if assume_qwen_normalized:
+        gt_bboxes = _parse_ground_truth_bboxes(
+            ground_truth,
+            img_width=img_width,
+            img_height=img_height,
+            assume_qwen_normalized=assume_qwen_normalized,
+        )
+    else:
+        gt_bboxes = _parse_ground_truth_bboxes(ground_truth)
     if not gt_bboxes:
         return 0.0
 
@@ -89,9 +127,17 @@ def compute_score(
     ground_truth: str,
     image_path: Optional[str],
     format_score: float = 0.5,
+    image_size: Optional[tuple[int, int]] = None,
+    assume_qwen_normalized: Optional[bool] = None,
 ) -> float:
     format_r = string_match.format_reward(predict_str)
-    acc_r = compute_score_accuracy(predict_str, ground_truth, image_path)
+    acc_r = compute_score_accuracy(
+        predict_str,
+        ground_truth,
+        image_path,
+        image_size=image_size,
+        assume_qwen_normalized=assume_qwen_normalized,
+    )
     total = (1.0 - format_score) * acc_r + format_score * format_r
     return float(total)
 
@@ -105,13 +151,24 @@ def compute_score_from_data_source(
     **kwargs: Dict[str, Any],
 ) -> float:
     image_path = None
+    image_size = None
+    assume_qwen_normalized = None
     if extra_info is not None:
         images = extra_info.get("images", [])
         if images:
             image_path = images[0]
+        image_sizes = extra_info.get("image_sizes") or extra_info.get("image_size")
+        if isinstance(image_sizes, list) and image_sizes:
+            image_size = image_sizes[0]
+        elif image_sizes is not None:
+            image_size = image_sizes
+        if "normalize_bbox_to_1000" in extra_info:
+            assume_qwen_normalized = bool(extra_info.get("normalize_bbox_to_1000"))
     return compute_score(
         predict_str=solution_str,
         ground_truth=ground_truth,
         image_path=image_path,
         format_score=format_score,
+        image_size=image_size,
+        assume_qwen_normalized=assume_qwen_normalized,
     )
