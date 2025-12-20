@@ -21,6 +21,7 @@ __all__ = [
     "parse_ground_truth_items",
     "evaluate_detections_hungarian",
     "grounding_component_score",
+    "compute_score_accuracy",
     "compute_score",
     "compute_score_from_data_source",
 ]
@@ -78,10 +79,25 @@ def get_image_dimensions(image_path: str) -> Tuple[int, int]:
         raise ValueError(f"Failed to load image {image_path}: {e}")
 
 
+def _coerce_image_size(image_size: Any) -> Tuple[Optional[int], Optional[int]]:
+    if isinstance(image_size, dict):
+        width = image_size.get("width")
+        height = image_size.get("height")
+        if isinstance(width, (int, float)) and isinstance(height, (int, float)):
+            return int(width), int(height)
+        return None, None
+    if isinstance(image_size, (list, tuple)) and len(image_size) == 2:
+        width, height = image_size
+        if isinstance(width, (int, float)) and isinstance(height, (int, float)):
+            return int(width), int(height)
+    return None, None
+
+
 def _convert_bbox_coords(
     bbox_coords: List[float],
     img_width: Optional[int],
     img_height: Optional[int],
+    assume_qwen_normalized: Optional[bool] = None,
 ) -> Optional[np.ndarray]:
     if not isinstance(bbox_coords, list) or len(bbox_coords) != 4:
         return None
@@ -101,7 +117,7 @@ def _convert_bbox_coords(
                 x_max * img_width,
                 y_max * img_height,
             ]
-        elif ASSUME_QWEN_NORMALIZED_BBOX and 0.0 <= min_coord <= 1000.0:
+        elif (ASSUME_QWEN_NORMALIZED_BBOX if assume_qwen_normalized is None else assume_qwen_normalized) and 0.0 <= min_coord <= 1000.0:
             x_min, y_min, x_max, y_max = coords
             coords = [
                 (x_min / 1000.0) * img_width,
@@ -118,23 +134,34 @@ def _convert_bbox_coords(
     return np.array([x1, y1, x2, y2], dtype=float)
 
 
-def parse_prediction_items(text: str, image_path: Optional[str]) -> List[Dict[str, Any]]:
+def parse_prediction_items(
+    text: str,
+    image_path: Optional[str],
+    image_size: Optional[Tuple[int, int]] = None,
+    assume_qwen_normalized: Optional[bool] = None,
+) -> List[Dict[str, Any]]:
     parsed = parse_json_from_text(text)
     if not parsed:
         return []
 
-    img_width = img_height = None
-    if image_path:
-        try:
-            img_width, img_height = get_image_dimensions(image_path)
-        except Exception:
-            img_width = img_height = None
+    img_width, img_height = _coerce_image_size(image_size)
+    if img_width is None or img_height is None:
+        if image_path:
+            try:
+                img_width, img_height = get_image_dimensions(image_path)
+            except Exception:
+                img_width = img_height = None
 
     items = []
     for item in parsed:
         if not isinstance(item, dict):
             continue
-        bbox = _convert_bbox_coords(item.get("bbox_2d"), img_width, img_height)
+        bbox = _convert_bbox_coords(
+            item.get("bbox_2d"),
+            img_width,
+            img_height,
+            assume_qwen_normalized=assume_qwen_normalized,
+        )
         if bbox is None:
             continue
         label = _normalize_label(item.get("label", ""))
@@ -142,7 +169,12 @@ def parse_prediction_items(text: str, image_path: Optional[str]) -> List[Dict[st
     return items
 
 
-def parse_ground_truth_items(gt_answer: str) -> List[Dict[str, Any]]:
+def parse_ground_truth_items(
+    gt_answer: str,
+    img_width: Optional[int] = None,
+    img_height: Optional[int] = None,
+    assume_qwen_normalized: Optional[bool] = None,
+) -> List[Dict[str, Any]]:
     parsed = parse_json_from_text(gt_answer)
     if not parsed:
         return []
@@ -151,7 +183,12 @@ def parse_ground_truth_items(gt_answer: str) -> List[Dict[str, Any]]:
     for item in parsed:
         if not isinstance(item, dict):
             continue
-        bbox = _convert_bbox_coords(item.get("bbox_2d"), None, None)
+        bbox = _convert_bbox_coords(
+            item.get("bbox_2d"),
+            img_width,
+            img_height,
+            assume_qwen_normalized=assume_qwen_normalized,
+        )
         if bbox is None:
             continue
         label = _normalize_label(item.get("label", ""))
@@ -291,20 +328,92 @@ def compute_score(
     format_score: float = 0.5,
     component_weights: Dict[str, float] | None = None,
     iou_threshold: float = GROUNDING_IOU_THRESHOLD,
+    image_size: Optional[Tuple[int, int]] = None,
+    assume_qwen_normalized: Optional[bool] = None,
 ) -> float:
     """Format reward + grounding component reward."""
     if component_weights is None:
         component_weights = GROUNDING_COMPONENT_WEIGHTS
 
     format_r = string_match.format_reward(predict_str)
-    if image_path is None:
+    img_width, img_height = _coerce_image_size(image_size)
+    if img_width is None or img_height is None:
+        if image_path is not None:
+            try:
+                img_width, img_height = get_image_dimensions(image_path)
+            except Exception:
+                img_width = img_height = None
+
+    if image_path is None and (img_width is None or img_height is None):
         return format_score * format_r
 
-    pred_items = parse_prediction_items(predict_str, image_path)
-    gt_items = parse_ground_truth_items(ground_truth)
+    resolved_image_size = (
+        (img_width, img_height) if img_width is not None and img_height is not None else None
+    )
+    pred_items = parse_prediction_items(
+        predict_str,
+        image_path,
+        image_size=resolved_image_size,
+        assume_qwen_normalized=assume_qwen_normalized,
+    )
+    if assume_qwen_normalized and resolved_image_size is not None:
+        gt_items = parse_ground_truth_items(
+            ground_truth,
+            img_width=img_width,
+            img_height=img_height,
+            assume_qwen_normalized=assume_qwen_normalized,
+        )
+    else:
+        gt_items = parse_ground_truth_items(ground_truth)
     component_score = grounding_component_score(pred_items, gt_items, component_weights, iou_threshold)
     total = format_score * format_r + (1.0 - format_score) * component_score
     return float(np.clip(total, 0.0, 1.0))
+
+
+def compute_score_accuracy(
+    predict_str: str,
+    ground_truth: str,
+    image_path: Optional[str],
+    component_weights: Dict[str, float] | None = None,
+    iou_threshold: float = GROUNDING_IOU_THRESHOLD,
+    image_size: Optional[Tuple[int, int]] = None,
+    assume_qwen_normalized: Optional[bool] = None,
+) -> float:
+    """Return only the grounding component score (no format weighting)."""
+    if component_weights is None:
+        component_weights = GROUNDING_COMPONENT_WEIGHTS
+
+    img_width, img_height = _coerce_image_size(image_size)
+    if img_width is None or img_height is None:
+        if image_path is not None:
+            try:
+                img_width, img_height = get_image_dimensions(image_path)
+            except Exception:
+                img_width = img_height = None
+
+    if image_path is None and (img_width is None or img_height is None):
+        return 0.0
+
+    resolved_image_size = (
+        (img_width, img_height) if img_width is not None and img_height is not None else None
+    )
+    pred_items = parse_prediction_items(
+        predict_str,
+        image_path,
+        image_size=resolved_image_size,
+        assume_qwen_normalized=assume_qwen_normalized,
+    )
+    if assume_qwen_normalized and resolved_image_size is not None:
+        gt_items = parse_ground_truth_items(
+            ground_truth,
+            img_width=img_width,
+            img_height=img_height,
+            assume_qwen_normalized=assume_qwen_normalized,
+        )
+    else:
+        gt_items = parse_ground_truth_items(ground_truth)
+    component_score = grounding_component_score(pred_items, gt_items, component_weights, iou_threshold)
+    return float(np.clip(component_score, 0.0, 1.0))
 
 
 def compute_score_from_data_source(
@@ -318,10 +427,19 @@ def compute_score_from_data_source(
     **kwargs: Dict[str, Any],
 ) -> float:
     image_path = None
+    image_size = None
+    assume_qwen_normalized = None
     if extra_info is not None:
         images = extra_info.get("images", [])
         if images:
             image_path = images[0]
+        image_sizes = extra_info.get("image_sizes") or extra_info.get("image_size")
+        if isinstance(image_sizes, list) and image_sizes:
+            image_size = image_sizes[0]
+        elif image_sizes is not None:
+            image_size = image_sizes
+        if "normalize_bbox_to_1000" in extra_info:
+            assume_qwen_normalized = bool(extra_info.get("normalize_bbox_to_1000"))
     return compute_score(
         predict_str=solution_str,
         ground_truth=ground_truth,
@@ -329,4 +447,6 @@ def compute_score_from_data_source(
         format_score=format_score,
         component_weights=component_weights,
         iou_threshold=iou_threshold,
+        image_size=image_size,
+        assume_qwen_normalized=assume_qwen_normalized,
     )

@@ -62,11 +62,16 @@ if [ "$MODE" == "counting_grounding_search" ]; then
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
   fi
 
-  DATE_TIME="20251122_213338"
+  # DATE_TIME="20251122_213338"
+
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_counting_grounding_search_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/counting_grounding_search_122k_v2/train_rl.verl.jsonl"
+  # VAL_FILES="$DATA_ROOT/counting_grounding_search_122k_v2/val_rl.verl.jsonl"
+  # REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/reward_router.py"
 
   TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_counting_grounding_search_${DATE_TIME}"
-  TRAIN_FILES="$DATA_ROOT/counting_grounding_search_122k_v2/train_rl.verl.jsonl"
-  VAL_FILES="$DATA_ROOT/counting_grounding_search_122k_v2/val_rl.verl.jsonl"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/csg_211k_dedup/Qwen3VL_CRITERIONFILTERING_CSG_211k_dedup_RL_20251212_190508_filters.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/csg_211k_dedup/Qwen3VL_CRITERIONFILTERING_CSG_211k_dedup_RL_20251212_190508_filters_val.verl.jsonl"
   REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/reward_router.py"
 
 elif [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
@@ -180,7 +185,7 @@ export WANDB_DIR
 
 export TQDM_MININTERVAL=10
 
-NUM_GPUS=8 # number of gpus on node
+NUM_GPUS=4 # number of gpus on node
 
 export NCCL_DEBUG=INFO
 export NCCL_ASYNC_ERROR_HANDLING=1
