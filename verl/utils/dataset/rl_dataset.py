@@ -395,6 +395,72 @@ class RLHFDataset(Dataset):
             raise KeyError("Message dict must contain a 'content' field")
         return msg
 
+    def _rewrite_coordinate_instruction_text(self, text: str, reward_type: str) -> str:
+        if not text:
+            return text
+        reward_type = reward_type.lower()
+        if reward_type == "grounding":
+            new_text = (
+                'Output the bounding box(es) in a JSON array format: [{\"bbox_2d\": [x_min, y_min, x_max, y_max]. '
+                "For a single object, return one array element; for multiple objects, return one element per object in the array."
+            )
+            pattern = r"Output the bounding box\(es\) in a JSON array format:.*?array\."
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            pattern = r"Output the bounding box\(es\) in a JSON array format:.*"
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            return text
+        if reward_type == "clicking":
+
+            new_text = 'Output the point in a JSON array format: [{\"point_2d\": [x, y]}].'
+
+            pattern = r"Output the point in a JSON array format:.*?origin at top-left\."
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            pattern = r"Output the point in a JSON array format:.*"
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            return text
+        return text
+
+    def _rewrite_prompt_payload(self, payload, reward_type: str):
+        if isinstance(payload, str):
+            return self._rewrite_coordinate_instruction_text(payload, reward_type)
+        if isinstance(payload, dict):
+            updated = dict(payload)
+            if "content" in updated:
+                updated["content"] = self._rewrite_prompt_payload(updated["content"], reward_type)
+            elif updated.get("type") == "text" and isinstance(updated.get("text"), str):
+                updated["text"] = self._rewrite_coordinate_instruction_text(updated["text"], reward_type)
+            return updated
+        if isinstance(payload, list):
+            return [self._rewrite_prompt_payload(item, reward_type) for item in payload]
+        if isinstance(payload, tuple):
+            return tuple(self._rewrite_prompt_payload(item, reward_type) for item in payload)
+        return payload
+
+    def _maybe_rewrite_question(self, row_dict: dict) -> None:
+        extra_info = row_dict.get("extra_info")
+        if not isinstance(extra_info, dict):
+            return
+        reward_type = extra_info.get("reward_type")
+        if not isinstance(reward_type, str):
+            return
+        reward_type = reward_type.lower()
+        if reward_type not in {"grounding", "clicking"}:
+            return
+
+        if self.prompt_key in row_dict:
+            row_dict[self.prompt_key] = self._rewrite_prompt_payload(
+                row_dict[self.prompt_key],
+                reward_type,
+            )
+
+        question = extra_info.get("question")
+        if isinstance(question, str):
+            extra_info["question"] = self._rewrite_coordinate_instruction_text(question, reward_type)
+
     def _prepare_image_with_size(self, image):
         image_for_processing = image
         image_size = None
@@ -438,11 +504,18 @@ class RLHFDataset(Dataset):
                 output_as_str = True
             except Exception:
                 return None
-        elif isinstance(ground_truth, list):
-            parsed = ground_truth
         elif isinstance(ground_truth, dict):
             parsed = [ground_truth]
+        elif isinstance(ground_truth, list):
+            parsed = ground_truth
         else:
+            return None
+
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if not isinstance(parsed, list):
+            return None
+        if not any(isinstance(item, dict) and "bbox_2d" in item for item in parsed):
             return None
 
         changed = False
@@ -485,6 +558,8 @@ class RLHFDataset(Dataset):
         Note that we also return the raw_input_ids so that it can be combined with other chat template
         """
         row_dict: dict = self.dataframe[item]
+        if self.normalize_bbox_to_1000:
+            self._maybe_rewrite_question(row_dict)
         messages = self._build_messages(row_dict)
         model_inputs = {}
 
@@ -523,14 +598,16 @@ class RLHFDataset(Dataset):
                 if self.normalize_bbox_to_1000:
                     primary_size = next((size for size in image_sizes if size), None)
                     reward_model = row_dict.get("reward_model")
-                    if isinstance(reward_model, dict) and primary_size is not None:
-                        normalized_truth = self._maybe_normalize_bbox_ground_truth(
-                            reward_model.get("ground_truth"),
-                            primary_size,
-                        )
-                        if normalized_truth is not None:
-                            reward_model["ground_truth"] = normalized_truth
-                            row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
+                    reward_type = row_dict.get("extra_info", {}).get("reward_type")
+                    if isinstance(reward_type, str) and reward_type.lower() in {"grounding", "clicking"}:
+                        if isinstance(reward_model, dict) and primary_size is not None:
+                            normalized_truth = self._maybe_normalize_bbox_ground_truth(
+                                reward_model.get("ground_truth"),
+                                primary_size,
+                            )
+                            if normalized_truth is not None:
+                                reward_model["ground_truth"] = normalized_truth
+                                row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
 
             videos = None
             row_dict_videos = row_dict.pop(self.video_key, None)
