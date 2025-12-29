@@ -529,12 +529,19 @@ class RLHFDataset(Dataset):
                 coords = [float(val) for val in bbox]
             except (TypeError, ValueError):
                 continue
-            item["bbox_2d"] = [
-                (coords[0] / width) * 1000.0,
-                (coords[1] / height) * 1000.0,
-                (coords[2] / width) * 1000.0,
-                (coords[3] / height) * 1000.0,
+            x1, y1, x2, y2 = coords
+            # Normalize to Qwen 0-1000 space with integer rounding and clamping.
+            normalized = [
+                round(x1 / width * 1000),
+                round(y1 / height * 1000),
+                round(x2 / width * 1000),
+                round(y2 / height * 1000),
             ]
+            normalized = [max(0, min(val, 1000)) for val in normalized]
+            # Ensure bbox is ordered after rounding/clamping.
+            normalized[0], normalized[2] = sorted((normalized[0], normalized[2]))
+            normalized[1], normalized[3] = sorted((normalized[1], normalized[3]))
+            item["bbox_2d"] = normalized
             changed = True
 
         if not changed:
