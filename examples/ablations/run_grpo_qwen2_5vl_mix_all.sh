@@ -37,7 +37,7 @@ SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 # ALGORITHM_TAG="DAPO_lr1e-5"
 # ALGORITHM_TAG="DAPO_lr2e-6"
 # ALGORITHM_TAG="DAPO_lr7e-6"
-ALGORITHM_TAG="DAPO_fp16_math_verify"
+ALGORITHM_TAG="GSPO_fp16_math_verify"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
@@ -48,7 +48,8 @@ MODE="chartocr-baseqwen2_5vl7b"
 
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
-  DATE_TIME="20251214_134728"
+  # DATE_TIME="20251214_134728"
+  DATE_TIME="20251223_104927"
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
@@ -161,7 +162,7 @@ PROMPT_KEY='prompt'
 
 ENABLE_OVERLONG_BUFFER=True
 OVERLONG_BUFFER_LEN=$((1024 * 2))
-OVERLONG_PENALTY_FACTOR=1.0
+OVERLONG_PENALTY_FACTOR=0.5
 
 TRAIN_PROMPT_BSZ=$TRAIN_BATCH_SIZE
 
@@ -207,21 +208,23 @@ ACTOR_STRATEGY="fsdp"
 FREEZE_VISION_TOWER=False
 
 CLIP_RATIO_C=10.0
-# DAPO
-LOSS_AGG_MODE="token-mean"
-ADV_ESTIMATOR=grpo
-LOSS_MODE=vanilla
-CLIP_RATIO_LOW=0.2
-CLIP_RATIO_HIGH=0.28 
+
+# # DAPO
+# LOSS_AGG_MODE="token-mean"
+# ADV_ESTIMATOR=grpo
+# LOSS_MODE=vanilla
+# CLIP_RATIO_LOW=0.2
+# # CLIP_RATIO_HIGH=0.28 
+# CLIP_RATIO_HIGH=0.4 
 
 MAX_PIXELS=$((2944 * 2944))
 
-# # GSPO
-# ADV_ESTIMATOR=grpo
-# LOSS_MODE=gspo
-# LOSS_AGG_MODE="seq-mean-token-mean"
-# CLIP_RATIO_LOW=0.0003 # as recommended by the paper, see Sec. 5.1
-# CLIP_RATIO_HIGH=0.0004 # as recommended by the paper, see Sec. 5.1
+# GSPO
+ADV_ESTIMATOR=grpo
+LOSS_MODE=gspo
+LOSS_AGG_MODE="seq-mean-token-mean"
+CLIP_RATIO_LOW=0.0003 # as recommended by the paper, see Sec. 5.1
+CLIP_RATIO_HIGH=0.0004 # as recommended by the paper, see Sec. 5.1
 
 # Actor Rollout Parameters
 ACTOR_ROLLOUT_USE_DYNAMIC_BSZ=True
