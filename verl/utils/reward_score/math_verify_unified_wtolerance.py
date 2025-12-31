@@ -218,7 +218,7 @@ def _web_action_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
 def _default_acc_reward(
     stripped_predicted: str, truth: str, use_boxed: bool = False, extra_info=None  # noqa: ARG001
 ) -> float:
-    if stripped_predicted == truth:
+    if stripped_predicted.strip().lower() == truth.strip().lower():
         return 1.0
 
     truth_for_parse = truth
