@@ -99,8 +99,8 @@ for dir in "$TRANSFORMERS_CACHE" "$HF_DATASETS_CACHE" "$VLLM_CACHE_ROOT"; do
   [ -n "$dir" ] && mkdir -p "$dir"
 done
 
-export WANDB_MODE=offline
-# module load proxy/default
+# export WANDB_MODE=offline
+module load proxy/default
 [ -n "$WANDB_DIR" ] && mkdir -p "$WANDB_DIR"
 
 # # export VLLM_ATTENTION_BACKEND=XFORMERS
