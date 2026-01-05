@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+from io import BytesIO
 from collections import defaultdict
 from typing import Optional
 
@@ -26,6 +27,7 @@ import datasets
 import numpy as np
 import torch
 from omegaconf import DictConfig, ListConfig
+from PIL import Image
 from torch.utils.data import Dataset
 from transformers import PreTrainedTokenizer, ProcessorMixin
 
@@ -183,6 +185,7 @@ class RLHFDataset(Dataset):
         self.video_key = config.get("video_key", "videos")
         self.image_root = config.get("image_root", None)
         self.max_pixels = config.get("max_pixels", None)
+        self.normalize_bbox_to_1000 = config.get("normalize_bbox_to_1000", False)
         self.max_prompt_length = config.get("max_prompt_length", 1024)
         self.return_raw_chat = config.get("return_raw_chat", False)
         self.return_full_prompt = config.get("return_full_prompt", False)
@@ -275,6 +278,9 @@ class RLHFDataset(Dataset):
                         )
                     )
 
+            print("Start filtering overlong prompts...")
+            len_before = len(dataframe)
+
             dataframe = dataframe.filter(
                 lambda doc: doc2len(doc) <= self.max_prompt_length,
                 num_proc=self.num_workers,
@@ -282,6 +288,7 @@ class RLHFDataset(Dataset):
             )
 
             print(f"filter dataset len: {len(dataframe)}")
+            print(f"Filtered {len_before - len(dataframe)} overlong prompts.")
         return dataframe
 
     def resume_dataset_state(self):
@@ -388,11 +395,171 @@ class RLHFDataset(Dataset):
             raise KeyError("Message dict must contain a 'content' field")
         return msg
 
+    def _rewrite_coordinate_instruction_text(self, text: str, reward_type: str) -> str:
+        if not text:
+            return text
+        reward_type = reward_type.lower()
+        if reward_type == "grounding":
+            new_text = (
+                'Output the bounding box(es) in a JSON array format: [{\"bbox_2d\": [x_min, y_min, x_max, y_max]. '
+                "For a single object, return one array element; for multiple objects, return one element per object in the array."
+            )
+            pattern = r"Output the bounding box\(es\) in a JSON array format:.*?array\."
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            pattern = r"Output the bounding box\(es\) in a JSON array format:.*"
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            return text
+        if reward_type == "clicking":
+
+            new_text = 'Output the point in a JSON array format: [{\"point_2d\": [x, y]}].'
+
+            pattern = r"Output the point in a JSON array format:.*?origin at top-left\."
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            pattern = r"Output the point in a JSON array format:.*"
+            if re.search(pattern, text, flags=re.DOTALL):
+                return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            return text
+        return text
+
+    def _rewrite_prompt_payload(self, payload, reward_type: str):
+        if isinstance(payload, str):
+            return self._rewrite_coordinate_instruction_text(payload, reward_type)
+        if isinstance(payload, dict):
+            updated = dict(payload)
+            if "content" in updated:
+                updated["content"] = self._rewrite_prompt_payload(updated["content"], reward_type)
+            elif updated.get("type") == "text" and isinstance(updated.get("text"), str):
+                updated["text"] = self._rewrite_coordinate_instruction_text(updated["text"], reward_type)
+            return updated
+        if isinstance(payload, list):
+            return [self._rewrite_prompt_payload(item, reward_type) for item in payload]
+        if isinstance(payload, tuple):
+            return tuple(self._rewrite_prompt_payload(item, reward_type) for item in payload)
+        return payload
+
+    def _maybe_rewrite_question(self, row_dict: dict) -> None:
+        extra_info = row_dict.get("extra_info")
+        if not isinstance(extra_info, dict):
+            return
+        reward_type = extra_info.get("reward_type")
+        if not isinstance(reward_type, str):
+            return
+        reward_type = reward_type.lower()
+        if reward_type not in {"grounding", "clicking"}:
+            return
+
+        if self.prompt_key in row_dict:
+            row_dict[self.prompt_key] = self._rewrite_prompt_payload(
+                row_dict[self.prompt_key],
+                reward_type,
+            )
+
+        question = extra_info.get("question")
+        if isinstance(question, str):
+            extra_info["question"] = self._rewrite_coordinate_instruction_text(question, reward_type)
+
+    def _prepare_image_with_size(self, image):
+        image_for_processing = image
+        image_size = None
+
+        if isinstance(image, str):
+            image_path = os.path.join(self.image_root, image) if self.image_root else image
+            try:
+                with Image.open(image_path) as img:
+                    image_size = (img.width, img.height)
+                    image_for_processing = img.convert("RGB")
+            except Exception:
+                image_for_processing = image
+        elif isinstance(image, Image.Image):
+            image_size = (image.width, image.height)
+        elif isinstance(image, dict):
+            raw_image = image.get("image")
+            if isinstance(raw_image, Image.Image):
+                image_size = (raw_image.width, raw_image.height)
+            elif "bytes" in image:
+                try:
+                    with Image.open(BytesIO(image["bytes"])) as img:
+                        image_size = (img.width, img.height)
+                except Exception:
+                    image_size = None
+
+        return image_for_processing, image_size
+
+    def _maybe_normalize_bbox_ground_truth(self, ground_truth, image_size):
+        if ground_truth is None or not image_size:
+            return None
+
+        width, height = image_size
+        if not width or not height:
+            return None
+
+        parsed = None
+        output_as_str = False
+        if isinstance(ground_truth, str):
+            try:
+                parsed = json.loads(ground_truth)
+                output_as_str = True
+            except Exception:
+                return None
+        elif isinstance(ground_truth, dict):
+            parsed = [ground_truth]
+        elif isinstance(ground_truth, list):
+            parsed = ground_truth
+        else:
+            return None
+
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if not isinstance(parsed, list):
+            return None
+        if not any(isinstance(item, dict) and "bbox_2d" in item for item in parsed):
+            return None
+
+        changed = False
+        for item in parsed:
+            if not isinstance(item, dict):
+                continue
+            bbox = item.get("bbox_2d")
+            if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+                continue
+            try:
+                coords = [float(val) for val in bbox]
+            except (TypeError, ValueError):
+                continue
+            x1, y1, x2, y2 = coords
+            # Normalize to Qwen 0-1000 space with integer rounding and clamping.
+            normalized = [
+                round(x1 / width * 1000),
+                round(y1 / height * 1000),
+                round(x2 / width * 1000),
+                round(y2 / height * 1000),
+            ]
+            normalized = [max(0, min(val, 1000)) for val in normalized]
+            # Ensure bbox is ordered after rounding/clamping.
+            normalized[0], normalized[2] = sorted((normalized[0], normalized[2]))
+            normalized[1], normalized[3] = sorted((normalized[1], normalized[3]))
+            item["bbox_2d"] = normalized
+            changed = True
+
+        if not changed:
+            return None
+
+        if output_as_str:
+            return json.dumps(parsed, ensure_ascii=True)
+        if isinstance(ground_truth, dict):
+            return parsed[0]
+        return parsed
+
     def __getitem__(self, item):
         """
         Note that we also return the raw_input_ids so that it can be combined with other chat template
         """
         row_dict: dict = self.dataframe[item]
+        if self.normalize_bbox_to_1000:
+            self._maybe_rewrite_question(row_dict)
         messages = self._build_messages(row_dict)
         model_inputs = {}
 
@@ -412,11 +579,35 @@ class RLHFDataset(Dataset):
                     row_dict["extra_info"] = {}
                 if "images" not in row_dict["extra_info"]:
                     row_dict["extra_info"]["images"] = row_dict_images
-                images = [process_image(image, self.image_root, self.max_pixels) for image in row_dict_images]
+
+                processed_images = []
+                image_sizes = []
+                for image in row_dict_images:
+                    image_for_processing, image_size = self._prepare_image_with_size(image)
+                    processed_images.append(process_image(image_for_processing, self.image_root, self.max_pixels))
+                    image_sizes.append(image_size)
+
+                images = processed_images
+                if any(image_sizes):
+                    row_dict["extra_info"].setdefault("image_sizes", image_sizes)
 
                 # due to the image key is "image" instead of "images" in vllm, we need to use "image" here
                 # link: https://github.com/vllm-project/vllm/blob/3c545c0c3b98ee642373a308197d750d0e449403/vllm/multimodal/parse.py#L205
                 multi_modal_data["image"] = images
+
+                if self.normalize_bbox_to_1000:
+                    primary_size = next((size for size in image_sizes if size), None)
+                    reward_model = row_dict.get("reward_model")
+                    reward_type = row_dict.get("extra_info", {}).get("reward_type")
+                    if isinstance(reward_type, str) and reward_type.lower() in {"grounding", "clicking"}:
+                        if isinstance(reward_model, dict) and primary_size is not None:
+                            normalized_truth = self._maybe_normalize_bbox_ground_truth(
+                                reward_model.get("ground_truth"),
+                                primary_size,
+                            )
+                            if normalized_truth is not None:
+                                reward_model["ground_truth"] = normalized_truth
+                                row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
 
             videos = None
             row_dict_videos = row_dict.pop(self.video_key, None)

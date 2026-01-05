@@ -24,6 +24,7 @@ cd "$REPO_ROOT/reason-vlm-rl"
 REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type.py"
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
+IMAGE_ROOT="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
 # ALGORITHM_TAG="DAPO_w_dynamic_sampling"
@@ -235,7 +236,7 @@ ACTOR_ROLLOUT_ENABLE_CHUNKED_PREFILL=False
 ACTOR_ROLLOUT_ENFORCE_EAGER=False # True saves memory but is slower (slightly)
 ACTOR_ROLLOUT_FREE_CACHE_ENGINE=True
 ACTOR_ROLLOUT_N=8
-MAX_NUM_BATCHED_TOKENS=8192 # max number of tokens in a batch
+MAX_NUM_BATCHED_TOKENS=32768 # max number of tokens in a batch
 # MAX_NUM_BATCHED_TOKENS=2048 # max number of tokens in a batch
 MAX_NUM_SEQS=1024 # max number of sequences for rollouts
 # MAX_NUM_SEQS=512 # max number of sequences for rollouts
