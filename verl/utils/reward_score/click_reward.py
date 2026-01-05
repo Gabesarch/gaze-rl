@@ -55,6 +55,10 @@ def _parse_point_prediction(
     if assume_norm and 0.0 <= x_raw <= 1000.0 and 0.0 <= y_raw <= 1000.0:
         return grounding_reward.convert_qwen_point_to_standard([x_raw, y_raw], img_width, img_height)
 
+    # Accept absolute pixels if they already fit the image.
+    if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
+        return np.array([x_raw, y_raw], dtype=float)
+
     return None
 
 

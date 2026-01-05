@@ -48,8 +48,29 @@ This folder contains the reward implementations and the router used by VeRL RL t
    - Extend `scripts/test_reward_routing.py` to sample and report your new task type (add prefix to the dataset or use `--samples-per-prefix` to see it).
 
 ### Environment flags (grounding/clicking)
-- `CGS_QWEN_BBOX_NORMALIZED`: If truthy, treat bbox coords in `[0, 1000]` as normalized (default off).
-- `CGS_QWEN_POINT_NORMALIZED`: If truthy, treat click points in `[0, 1000]` as normalized (default off).
+- `CGS_QWEN_BBOX_NORMALIZED`: If truthy, treat predicted bbox coords in `[0, 1000]` as normalized (default off).
+- `CGS_QWEN_POINT_NORMALIZED`: If truthy, treat predicted click points in `[0, 1000]` as normalized (default off).
+
+### Input assumptions (current)
+- Ground-truth `bbox_2d` is always absolute pixels.
+- Predictions are absolute pixels unless the corresponding Qwen env var is enabled and all coords are in `[0, 1000]`.
+- `[0, 1]` normalized coords are not supported.
+- Prediction/GT format is a JSON array of objects (not a single object).
+
+### Reward behavior details
+- Grounding (`grounding_reward.py`)
+  - Parses predicted `bbox_2d` (absolute or `[0,1000]` normalized), GT `bbox_2d` (absolute).
+  - Runs Hungarian matching with IoU >= 0.5; computes mean IoU of matches, F1, and miss penalty.
+  - Component score = `1.0*mean_iou + 0.75*f1 - 0.5*miss_penalty`, clipped to `[0,1]`.
+  - Final score = `format_score*format + (1-format_score)*component_score`.
+- Clicking (`click_reward.py`)
+  - Parses first predicted `point_2d` (absolute or `[0,1000]` normalized).
+  - Uses the first GT bbox only; accuracy is `1.0` if point is inside bbox else `0.0`.
+  - Final score = `format_score*format + (1-format_score)*accuracy`.
+
+### Standalone rollout checkers
+- `bbox_checker.py` (repo root): geometry-only bbox evaluation extracted from `grounding_reward.py`.
+- `click_in_bbox.py` (repo root): geometry-only point-in-bbox checker extracted from `click_reward.py`.
 
 ### Common pitfalls to avoid
 - Missing images in `extra_info`: grounding/clicking will fall back to format-only or 0 reward. The dataloader copies `row_dict["images"]` into `extra_info["images"]`; ensure your dataset provides images.
