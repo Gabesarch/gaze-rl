@@ -32,18 +32,13 @@ def _parse_point_prediction(text: str, img_width: int, img_height: int) -> Optio
     except (ValueError, TypeError):
         return None
 
-    # Heuristic: accept absolute pixels if they already fit the image.
-    if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
-        return np.array([x_raw, y_raw], dtype=float)
-
-    # Accept normalized [0,1].
-    if 0.0 <= x_raw <= 1.0 and 0.0 <= y_raw <= 1.0:
-        return np.array([x_raw * img_width, y_raw * img_height], dtype=float)
-
-    # Fall back to Qwen 0-1000 normalized coordinates.
     assume_norm = os.getenv("CGS_QWEN_POINT_NORMALIZED", "0").lower() not in {"0", "false", "no"}
     if assume_norm and 0.0 <= x_raw <= 1000.0 and 0.0 <= y_raw <= 1000.0:
         return grounding_reward.convert_qwen_point_to_standard([x_raw, y_raw], img_width, img_height)
+
+    # Accept absolute pixels if they already fit the image.
+    if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
+        return np.array([x_raw, y_raw], dtype=float)
 
     return None
 

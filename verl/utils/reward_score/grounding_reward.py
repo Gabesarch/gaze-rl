@@ -93,15 +93,7 @@ def _convert_bbox_coords(
     if img_width and img_height:
         max_coord = max(coords)
         min_coord = min(coords)
-        if 0.0 <= max_coord <= 1.0:
-            x_min, y_min, x_max, y_max = coords
-            coords = [
-                x_min * img_width,
-                y_min * img_height,
-                x_max * img_width,
-                y_max * img_height,
-            ]
-        elif ASSUME_QWEN_NORMALIZED_BBOX and 0.0 <= min_coord <= 1000.0:
+        if ASSUME_QWEN_NORMALIZED_BBOX and 0.0 <= min_coord and max_coord <= 1000.0:
             x_min, y_min, x_max, y_max = coords
             coords = [
                 (x_min / 1000.0) * img_width,
