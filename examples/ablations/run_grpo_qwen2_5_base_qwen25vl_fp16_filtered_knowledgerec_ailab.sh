@@ -4,7 +4,7 @@
 #SBATCH --mem=748G
 #SBATCH --cpus-per-task=32
 #SBATCH --gres=gpu:4
-#SBATCH --time=48:00:00
+#SBATCH --time=72:00:00
 #SBATCH --partition=ailab
 #SBATCH --output=slurm/output/output_%j.log
 #SBATCH --error=slurm/error/error_%j.log
@@ -48,16 +48,23 @@ MODE="chartocr-baseqwen2_5vl7b"
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
+  DATE_TIME="20260107_055959"
 
-  # 100k unfiltered
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_100k_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/train_rl.verl.jsonl"
-  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/val_rl.verl.jsonl"
+  # # 100k unfiltered
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_100k_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/train_rl.verl.jsonl"
+  # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/val_rl.verl.jsonl"
 
   # # filter 200k, keep 100k
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_200k_KEEP100k_Qwen3VL_FILTERED_${DATE_TIME}"
   # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_200k/Qwen3VL_CRITERIONFILTERING_Knowledge_and_Recognition_200k_RL_20251205_030551_filters.verl.jsonl"
   # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_200k/Qwen3VL_CRITERIONFILTERING_Knowledge_and_Recognition_200k_RL_20251205_030551_filters_val.verl.jsonl"
+
+
+  # filter 400k, keep 100k v2
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_400k_V2_KEEP100k_Qwen3VL_FILTERED_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_ANSWERFILTERING_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_ANSWERFILTERING_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters_val.verl.jsonl"
 
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
