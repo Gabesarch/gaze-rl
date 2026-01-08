@@ -12,6 +12,7 @@ from math_verify import parse, verify
 from math_verify.errors import TimeoutException
 from math_verify.parser import ExprExtractionConfig, LatexExtractionConfig, StringExtractionConfig
 from verl.utils.reward_score import click_reward, grounding_reward
+from verl.utils.reward_score.text_normalization import normalize_text_for_match
 
 __all__ = [
     "format_reward",
@@ -28,7 +29,6 @@ _VERIFY_TIMEOUT = 3
 _FORMAT_PATTERN = re.compile(r"<think>.*?</think>\s*<answer>.*?</answer>\s*\Z", re.DOTALL)
 _ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
 _CHOICE_PREFIX_PATTERN = re.compile(r"^[A-Za-z][\.\)]\s*")
-_NON_ALNUM_PATTERN = re.compile(r"[\W_]+")
 
 _NUMERIC_EXTRACTION_TARGETS = [
     LatexExtractionConfig(boxed_match_priority=0),
@@ -286,9 +286,7 @@ def _web_action_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
 
 
 def _normalize_text_for_match(text: Any) -> str:
-    normalized = str(text).lower()
-    normalized = _NON_ALNUM_PATTERN.sub(" ", normalized)
-    return re.sub(r"\s+", " ", normalized).strip()
+    return normalize_text_for_match(text)
 
 
 def _coerce_truth_to_list(truth: Any) -> list[str]:
@@ -516,11 +514,6 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
         return 0.0
 
     truth = ground_truth.strip()
-    if len(stripped_predicted) > _MAX_TEXT_LEN or len(truth) > _MAX_TEXT_LEN:
-        if stripped_predicted == truth:
-            return 1.0
-        return 0.0
-
     reward_type = _extract_reward_type(extra_info)
     if not reward_type:
         print(f"[acc_reward] Missing or invalid reward_type in extra_info: {extra_info!r}")
