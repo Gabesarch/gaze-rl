@@ -28,7 +28,6 @@ _VERIFY_TIMEOUT = 3
 
 _FORMAT_PATTERN = re.compile(r"<think>.*?</think>\s*<answer>.*?</answer>\s*\Z", re.DOTALL)
 _ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
-_CHOICE_PREFIX_PATTERN = re.compile(r"^[A-Za-z][\.\)]\s*")
 
 _NUMERIC_EXTRACTION_TARGETS = [
     LatexExtractionConfig(boxed_match_priority=0),
@@ -60,7 +59,6 @@ def _is_single_letter_choice(text: str) -> bool:
 def _extract_answer(predict_str: str) -> str:
     answer_match = _ANSWER_PATTERN.search(predict_str)
     candidate = answer_match.group(1).strip() if answer_match else predict_str.strip()
-    candidate = _CHOICE_PREFIX_PATTERN.sub("", candidate)
     return candidate
 
 
@@ -179,10 +177,58 @@ def _string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> float
 
 
 def _multiple_choice_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
-    truth = str(parse(
-            truth, extraction_config=[StringExtractionConfig(strings=("A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z"))], parsing_timeout=_PARSE_TIMEOUT
-        )[0])
-    return _string_match_reward(stripped_predicted, truth, **_)
+    try:
+        parsed = parse(
+            truth,
+            extraction_config=[
+                StringExtractionConfig(
+                    strings=(
+                        "A",
+                        "B",
+                        "C",
+                        "D",
+                        "E",
+                        "F",
+                        "G",
+                        "H",
+                        "I",
+                        "J",
+                        "K",
+                        "L",
+                        "M",
+                        "N",
+                        "O",
+                        "P",
+                        "Q",
+                        "R",
+                        "S",
+                        "T",
+                        "U",
+                        "V",
+                        "W",
+                        "X",
+                        "Y",
+                        "Z",
+                    )
+                )
+            ],
+            parsing_timeout=_PARSE_TIMEOUT,
+        )
+    except TimeoutException:
+        _log_timeout("multiple_choice", truth, stripped_predicted)
+        parsed = None
+    except Exception:
+        parsed = None
+
+    if parsed is None:
+        parsed_values = []
+    elif isinstance(parsed, (list, tuple, set)):
+        parsed_values = list(parsed)
+    else:
+        parsed_values = [parsed]
+
+    normalized_truth = str(parsed_values[0]) if parsed_values else truth
+    return _string_match_reward(stripped_predicted, normalized_truth, **_)
 
 
 _NUMBER_LIST_DISCOUNT = 0.2  # Discount for partially correct permutations

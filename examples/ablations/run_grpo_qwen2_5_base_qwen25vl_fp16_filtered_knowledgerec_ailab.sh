@@ -48,7 +48,7 @@ MODE="chartocr-baseqwen2_5vl7b"
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
-  DATE_TIME="20260107_055959"
+  # DATE_TIME="20260107_055959"
 
   # # 100k unfiltered
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_100k_${DATE_TIME}"
