@@ -52,10 +52,10 @@ if [ "$MODE" == "knowledgerec-baseqwen3vl8b" ]; then
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen3-VL-8B-Instruct"
 
-  # 100k unfiltered
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3_vl_8b_train_KNOWLEDGE_AND_RECOGNITION_100k_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/train_rl.verl.jsonl"
-  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/val_rl.verl.jsonl"
+  # # 100k unfiltered
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3_vl_8b_train_KNOWLEDGE_AND_RECOGNITION_100k_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/train_rl.verl.jsonl"
+  # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/val_rl.verl.jsonl"
 
   NORMALIZE_BBOX_TO_1000=true
 
@@ -63,6 +63,11 @@ if [ "$MODE" == "knowledgerec-baseqwen3vl8b" ]; then
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_200k_KEEP100k_Qwen3VL_FILTERED_${DATE_TIME}"
   # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_200k/Qwen3VL_CRITERIONFILTERING_Knowledge_and_Recognition_200k_RL_20251205_030551_filters.verl.jsonl"
   # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_200k/Qwen3VL_CRITERIONFILTERING_Knowledge_and_Recognition_200k_RL_20251205_030551_filters_val.verl.jsonl"
+
+  # filter 400k, keep 100k v2
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_400k_V2_KEEP100k_Qwen3VL_FILTERED_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_ANSWERFILTERING_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_ANSWERFILTERING_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters_val.verl.jsonl"
 
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then

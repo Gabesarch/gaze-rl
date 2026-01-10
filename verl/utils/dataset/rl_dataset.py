@@ -421,6 +421,13 @@ class RLHFDataset(Dataset):
             pattern = r"Output the point in a JSON array format:.*"
             if re.search(pattern, text, flags=re.DOTALL):
                 return re.sub(pattern, new_text, text, flags=re.DOTALL)
+            # Remove absolute-coordinate phrasing even if the pattern didn't match.
+            text = re.sub(
+                r"\s*Use absolute pixel coordinates \(origin at top-left\)\.",
+                "",
+                text,
+                flags=re.DOTALL,
+            )
             return text
         return text
 

@@ -302,6 +302,7 @@ python3 -m recipe.dapo.main_dapo \
     data.max_prompt_length=$MAX_PROMPT_LENGTH \
     data.max_response_length=$MAX_RESPONSE_LENGTH \
     data.filter_overlong_prompts=$FILTER_OVERLONG_PROMPTS \
+    data.filter_overlong_prompts_workers=32 \
     data.truncation=$TRUNCATION \
     data.image_key=$IMAGE_KEY \
     data.prompt_key=$PROMPT_KEY \

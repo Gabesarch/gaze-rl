@@ -5,12 +5,15 @@ from __future__ import annotations
 import ast
 import json
 import re
-from typing import Any
+from typing import Any, Iterable
 
 import sympy
 from math_verify import parse, verify
 from math_verify.errors import TimeoutException
+from math_verify.grader import sympy_numeric_eq as mv_sympy_numeric_eq
 from math_verify.parser import ExprExtractionConfig, LatexExtractionConfig, StringExtractionConfig
+from sympy import Basic
+from sympy.matrices import MatrixBase
 from verl.utils.reward_score import click_reward, grounding_reward
 from verl.utils.reward_score.text_normalization import normalize_text_for_match
 
@@ -331,6 +334,119 @@ def _web_action_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
     return reward
 
 
+def _default_acc_reward(
+    stripped_predicted: str, truth: str, use_boxed: bool = False, extra_info=None  # noqa: ARG001
+) -> float:
+    if stripped_predicted.strip().lower() == truth.strip().lower():
+        return 1.0
+
+    truth_for_parse = truth
+
+    try:
+        gold_parsed = parse(truth_for_parse, parsing_timeout=_PARSE_TIMEOUT)
+        mcq_mode = False
+        if not gold_parsed and _is_single_letter_choice(truth):
+            gold_parsed = parse(
+                truth,
+                extraction_config=[StringExtractionConfig()],
+                parsing_timeout=_PARSE_TIMEOUT,
+            )
+            mcq_mode = bool(gold_parsed)
+
+        pred_parsed = parse(stripped_predicted, parsing_timeout=_PARSE_TIMEOUT)
+        if not pred_parsed and mcq_mode:
+            pred_parsed = parse(
+                stripped_predicted,
+                extraction_config=[StringExtractionConfig()],
+                parsing_timeout=_PARSE_TIMEOUT,
+            )
+
+        gold_target = gold_parsed if gold_parsed else truth
+        pred_target = pred_parsed if pred_parsed else stripped_predicted
+    except Exception:
+        gold_parsed = None
+        pred_parsed = None
+        gold_target = truth
+        pred_target = stripped_predicted
+
+    try:
+        verified = verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
+    except TimeoutException:
+        _log_timeout("default_verify", truth, stripped_predicted)
+        verified = False
+    except Exception:
+        verified = False
+
+    if not verified:
+        try:
+            tolerance = _extract_tolerance(extra_info)
+            if tolerance is not None and gold_parsed:
+                pred_candidates: list[Basic | MatrixBase | str] = pred_parsed if pred_parsed else [stripped_predicted]
+                if _compare_within_tolerance(gold_parsed, pred_candidates, tolerance):
+                    verified = True
+        except TimeoutException:
+            _log_timeout("tolerance_verify", truth, stripped_predicted)
+            verified = False
+        except Exception:
+            pass
+
+    return 1.0 if verified else 0.0
+
+
+def _sympy_numeric_eq_with_tolerance(
+    a: Basic | MatrixBase | str | float,
+    b: Basic | MatrixBase | str | float,
+    float_rounding: int,
+    numeric_precision: int,
+    tol: float,
+) -> bool:
+    """Leverage math_verify comparison but allow relative tolerance when numbers parse."""
+    try:
+        a_f = float(a)
+        b_f = float(b)
+        diff = abs(a_f - b_f)
+        if abs(a_f) <= 1e-12:
+            if diff <= tol:
+                return True
+        elif diff <= tol * abs(a_f):
+            return True
+    except Exception:
+        pass
+
+    return mv_sympy_numeric_eq(a, b, float_rounding, numeric_precision)
+
+
+def _coerce_to_sympy(expr: Basic | MatrixBase | str | float) -> Basic | MatrixBase | None:
+    if isinstance(expr, (Basic, MatrixBase)):
+        return expr
+    try:
+        return sympy.sympify(expr)
+    except Exception:
+        return None
+
+
+def _compare_within_tolerance(
+    gold_values: Iterable[Basic | MatrixBase],
+    pred_values: Iterable[Basic | MatrixBase | str],
+    tol: float,
+    float_rounding: int = 6,
+    numeric_precision: int = 15,
+) -> bool:
+    for gold in gold_values:
+        gold_sympy = _coerce_to_sympy(gold)
+        if gold_sympy is None:
+            continue
+        for pred in pred_values:
+            pred_sympy = _coerce_to_sympy(pred)
+            if pred_sympy is None:
+                continue
+            if _sympy_numeric_eq_with_tolerance(
+                gold_sympy, pred_sympy, float_rounding, numeric_precision, tol
+            ):
+                return True
+    return False
+
+
 def _normalize_text_for_match(text: Any) -> str:
     return normalize_text_for_match(text)
 
@@ -577,7 +693,7 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
     }
     handler = reward_handlers.get(reward_type)
     if not handler:
-        return 0.0
+        return _default_acc_reward(stripped_predicted, truth, use_boxed=use_boxed, extra_info=extra_info)
 
     try:
         return handler(stripped_predicted, truth, extra_info=extra_info)

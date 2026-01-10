@@ -2,7 +2,7 @@
 #SBATCH --job-name=verl_grpo_qwen2_5
 #SBATCH --nodes=1 
 #SBATCH --mem=748G
-#SBATCH --cpus-per-task=32
+#SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
 #SBATCH --time=72:00:00
 #SBATCH --partition=pli-c
@@ -64,15 +64,15 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_ANSWERFILTERING_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters.verl.jsonl"
   # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_ANSWERFILTERING_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters_val.verl.jsonl"
 
-  # # filter 400k, keep 100k v2 - question filtered only
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_400k_V2_KEEP100k_QUESTION_FILTERED_ONLY_${DATE_TIME}"
-  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters.verl.jsonl"
-  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters_val.verl.jsonl"
+  # # # filter 400k, keep 100k v2 - question filtered only
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_400k_V2_KEEP100k_QUESTION_FILTERED_ONLY_${DATE_TIME}"
+  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters.verl.jsonl"
+  # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_400k/Qwen3VL_CRITERIONFILTERINGV2_Knowledge_and_Recognition_V2_400k_RL_20260103_212413_filters_val.verl.jsonl"
 
-  # # # 100k unfiltered v2
-  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_100k_V2_${DATE_TIME}"
-  # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_100k/train_rl.verl.jsonl"
-  # VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_100k/val_rl.verl.jsonl"
+  # # 100k unfiltered v2
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_100k_V2_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_100k/train_rl.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_V2_100k/val_rl.verl.jsonl"
 
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
@@ -172,7 +172,7 @@ TRAIN_BATCH_SIZE=256
 MAX_PROMPT_LENGTH=18384
 MAX_RESPONSE_LENGTH=$((1024 * 10))
 # MAX_RESPONSE_LENGTH=$((1024 * 8))
-FILTER_OVERLONG_PROMPTS=False
+FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
 IMAGE_KEY='images'
 PROMPT_KEY='prompt'
@@ -310,6 +310,7 @@ python3 -m recipe.dapo.main_dapo \
     data.train_files=$TRAIN_FILES \
     data.val_files=$VAL_FILES \
     data.shuffle=True \
+    data.filter_overlong_prompts_workers=32 \
     data.train_batch_size=$TRAIN_BATCH_SIZE \
     data.gen_batch_size=${GEN_PROMPT_BSZ} \
     data.max_prompt_length=$MAX_PROMPT_LENGTH \
