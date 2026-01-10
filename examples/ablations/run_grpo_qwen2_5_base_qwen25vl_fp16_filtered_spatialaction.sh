@@ -154,7 +154,7 @@ TRAIN_BATCH_SIZE=256
 MAX_PROMPT_LENGTH=18384
 MAX_RESPONSE_LENGTH=$((1024 * 10))
 # MAX_RESPONSE_LENGTH=$((1024 * 8))
-FILTER_OVERLONG_PROMPTS=False
+FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
 IMAGE_KEY='images'
 PROMPT_KEY='prompt'
@@ -292,6 +292,7 @@ python3 -m recipe.dapo.main_dapo \
     data.train_files=$TRAIN_FILES \
     data.val_files=$VAL_FILES \
     data.shuffle=True \
+    data.filter_overlong_prompts_workers=32 \
     data.train_batch_size=$TRAIN_BATCH_SIZE \
     data.gen_batch_size=${GEN_PROMPT_BSZ} \
     data.max_prompt_length=$MAX_PROMPT_LENGTH \
