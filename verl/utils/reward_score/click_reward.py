@@ -53,10 +53,6 @@ def _parse_point_prediction(
     if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
         return np.array([x_raw, y_raw], dtype=float)
 
-    # Accept normalized [0,1].
-    if 0.0 <= x_raw <= 1.0 and 0.0 <= y_raw <= 1.0:
-        return np.array([x_raw * img_width, y_raw * img_height], dtype=float)
-
     return None
 
 

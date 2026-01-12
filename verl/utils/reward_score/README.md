@@ -1,85 +1,68 @@
-## Reward Routing & Extension Guide
+## Reward Routing and Behavior Guide
 
-This folder contains the reward implementations and the router used by VeRL RL training. Use this guide to add a new task/reward and wire it into the data loader and router safely.
+This folder contains the reward implementations and the router used by VeRL RL training. It also includes the
+"math_verify" reward function that selects a reward based on `extra_info["reward_type"]`.
 
-### Existing structure
-- `reward_router.py` – entrypoint used by the trainer; dispatches to task-specific handlers.
-- `string_match.py` – counting/search string match (+format).
-- `grounding_reward.py` – bbox IoU/F1/penalty (Perception-R1 style).
-- `click_reward.py` – point-in-bbox for UI clicking.
-- `r1_reward.py` – reference Perception-R1 rewards (class-aware detection, etc., not currently routed).
-- `counting_grounding_search_reward.py` – legacy unified reward (not used; kept for reference).
+### Entry points
+- `reward_router.py` - Task router used by the trainer; dispatches by `task_type` or `data_source`.
+- `math_verify_reward_type.py` - Reward selection by `extra_info["reward_type"]`; combines accuracy + format.
 
-### How routing works
-1) The dataloader (`verl/utils/dataset/rl_dataset.py::__getitem__`) sets `extra_info["task_type"]` if absent by calling `infer_task_type`, which uses:
-   - `extra_info["id"]` prefix (e.g., `tallyqa`, `objects365`, `groundui`, `mobile`, `web`, `desktop`, `pixelreasoner`, `visual`), or substrings `_grounding_`, `_counting_`.
-   - Presence of `bbox_2d` in `reward_model.ground_truth` → grounding.
-   - Image filename prefix as fallback.
-   - Question keywords (`bbox`/`box` → grounding; `search/locate/find` → search; else counting).
-2) `reward_router.compute_score_from_data_source` uses, in order:
-   - `extra_info["task_type"]` if set.
-   - `_TASK_TYPE_MAP` (by `data_source` string) as a fallback.
-   - If still unknown, it calls `infer_task_type` again.
-   - Final fallback is counting/string match.
+### Supported reward types (math_verify_reward_type.py)
+`extra_info["reward_type"]` can be one of:
+- `string_match` - exact normalized text match.
+- `multiple_choice` - parses a single letter choice (A-Z) before matching.
+- `number_list` - ordered list of integers; partial credit if permutation matches.
+- `web_action` - compares JSON-like payloads for ACTION/MARK/VALUE keys.
+- `numeric` - math_verify numeric parsing and verification (supports tolerance).
+- `list_string_match` - matches against any item in a list-like ground truth.
+- `counting` / `search` - aliases to `string_match`.
+- `grounding` - bbox IoU/F1/penalty scoring.
+- `clicking` - point-in-bbox scoring.
 
-### When adding a new task/reward
-1) Implement the reward function
-   - Create a new file (e.g., `new_task_reward.py`) with a `compute_score_from_data_source(...)` signature matching the others. Include a top-level `compute_score(...)` if helpful.
-   - Keep the signature: `(data_source, solution_str, ground_truth, extra_info=None, format_score=0.5, **kwargs)` and return a float (0–1).
-   - Parse `extra_info["images"]` for image paths if needed.
-2) Add router entry
-   - In `reward_router.py`, register the task type in `_HANDLERS`, e.g.,
-     ```python
-     from verl.utils.reward_score import new_task_reward
-     _HANDLERS["newtask"] = new_task_reward.compute_score_from_data_source
-     ```
-   - If you can map by `data_source`, also add to `_TASK_TYPE_MAP`:
-     ```python
-     _TASK_TYPE_MAP["my_dataset_name"] = "newtask"
-     ```
-3) Update dataloader inference (ID prefix)
-   - In `verl/utils/dataset/rl_dataset.py`, add your ID prefix to `_TASK_TYPE_BY_ID_PREFIX` (and, if needed, `_TASK_TYPE_BY_IMAGE_PREFIX`):
-     ```python
-     _TASK_TYPE_BY_ID_PREFIX["mydataset"] = "newtask"
-     ```
-   - Ensure your JSONL `extra_info["id"]` begins with that prefix (e.g., `mydataset_123...`).
-4) (Optional) Update docs/tests
-   - Add a brief note to this README describing the new task.
-   - Extend `scripts/test_reward_routing.py` to sample and report your new task type (add prefix to the dataset or use `--samples-per-prefix` to see it).
+If `reward_type` is missing or unrecognized, it falls back to a math_verify-style default comparison.
 
-### Environment flags (grounding/clicking)
-- `CGS_QWEN_BBOX_NORMALIZED`: If truthy, treat predicted bbox coords in `[0, 1000]` as normalized (default off).
-- `CGS_QWEN_POINT_NORMALIZED`: If truthy, treat predicted click points in `[0, 1000]` as normalized (default off).
+### How routing works (reward_router.py)
+1) The dataloader sets `extra_info["task_type"]` (based on ID prefix, bbox fields, or question text).
+2) `reward_router.compute_score_from_data_source` uses `task_type` or a `data_source` mapping.
+3) The router falls back to counting/string match when no task type is resolved.
 
-### Input assumptions (current)
-- Ground-truth `bbox_2d` is always absolute pixels.
-- Predictions are absolute pixels unless the corresponding Qwen env var is enabled and all coords are in `[0, 1000]`.
-- `[0, 1]` normalized coords are not supported.
-- Prediction/GT format is a JSON array of objects (not a single object).
+### Normalization and bbox/point handling
+- Ground-truth `bbox_2d` is assumed to be absolute pixels.
+- Predictions are treated as absolute pixels by default. Values in `[0, 1]` are treated as tiny absolute coordinates (no implicit normalization).
+- When `extra_info["normalize_bbox_to_1000"]` is true:
+  - Predictions are assumed to be in 0-1000 normalized coordinates.
+  - Ground-truth boxes are converted from absolute pixels to 0-1000 using image size.
+  - Only the ground truth is converted; predictions are left as-is.
+- Image size is read from `extra_info["image_sizes"]` or `extra_info["image_size"]`; if missing,
+  image dimensions are loaded from `extra_info["images"]` paths.
+
+Deprecated env vars (still honored for backward compatibility):
+- `CGS_QWEN_BBOX_NORMALIZED`
+- `CGS_QWEN_POINT_NORMALIZED`
+Prefer `extra_info["normalize_bbox_to_1000"]` instead.
 
 ### Reward behavior details
-- Grounding (`grounding_reward.py`)
-  - Parses predicted `bbox_2d` (absolute or `[0,1000]` normalized), GT `bbox_2d` (absolute).
-  - Runs Hungarian matching with IoU >= 0.5; computes mean IoU of matches, F1, and miss penalty.
-  - Component score = `1.0*mean_iou + 0.75*f1 - 0.5*miss_penalty`, clipped to `[0,1]`.
-  - Final score = `format_score*format + (1-format_score)*component_score`.
-- Clicking (`click_reward.py`)
-  - Parses first predicted `point_2d` (absolute or `[0,1000]` normalized).
-  - Uses the first GT bbox only; accuracy is `1.0` if point is inside bbox else `0.0`.
-  - Final score = `format_score*format + (1-format_score)*accuracy`.
+- Format reward: requires `<think>...</think><answer>...</answer>` and a non-empty answer.
+- Final score: `(1 - format_score) * accuracy + format_score * format` (default `format_score=0.5`).
+- Grounding (`grounding_reward.py`):
+  - Hungarian matching with IoU threshold (default 0.5).
+  - Component score = `1.0*mean_iou + 0.75*f1 - 0.5*miss_penalty`, clipped to `[0, 1]`.
+  - Optional overrides via `extra_info["grounding_component_weights"]` and `extra_info["iou_threshold"]`.
+- Clicking (`click_reward.py`):
+  - Uses the first predicted `point_2d` and the first GT bbox.
+  - Accuracy is 1.0 if the point falls inside the bbox, else 0.0.
 
 ### Standalone rollout checkers
 - `bbox_checker.py` (repo root): geometry-only bbox evaluation extracted from `grounding_reward.py`.
 - `click_in_bbox.py` (repo root): geometry-only point-in-bbox checker extracted from `click_reward.py`.
 
 ### Common pitfalls to avoid
-- Missing images in `extra_info`: grounding/clicking will fall back to format-only or 0 reward. The dataloader copies `row_dict["images"]` into `extra_info["images"]`; ensure your dataset provides images.
-- Unknown `data_source`/ID prefix: will fall back to counting unless you wire the prefix into `_TASK_TYPE_BY_ID_PREFIX` or `_TASK_TYPE_MAP`.
-- Reward signature mismatch: the router expects `compute_score_from_data_source` with the standard args; return a scalar float.
+- Missing images or image sizes: grounding/clicking will fall back to format-only or 0 reward.
+- Unknown `task_type`/`data_source`: falls back to counting/string match.
+- Prediction/GT format is a JSON array of objects (not a single object).
 
 ### Quick checklist for a new dataset
 - Add ID prefix to `_TASK_TYPE_BY_ID_PREFIX` in `rl_dataset.py`.
-- Add data_source (if applicable) to `_TASK_TYPE_MAP` in `reward_router.py`.
-- Add handler to `_HANDLERS` if a new task type is introduced.
-- Verify your JSONL rows include `extra_info["id"]` starting with your prefix and `images` when needed.
-- Run `scripts/test_reward_routing.sh` to sanity-check routing and rewards (inspect `outputs/reward_routing_report.txt`).
+- Add `data_source` (if applicable) to `_TASK_TYPE_MAP` in `reward_router.py`.
+- Add a handler to `_HANDLERS` if a new task type is introduced.
+- Ensure JSONL rows include `extra_info["id"]` and `images` when needed.

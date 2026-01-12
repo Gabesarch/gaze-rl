@@ -110,26 +110,6 @@ def _convert_bbox_coords(
     except (TypeError, ValueError):
         return None
 
-    if img_width and img_height:
-        max_coord = max(coords)
-        min_coord = min(coords)
-        if 0.0 <= max_coord <= 1.0:
-            x_min, y_min, x_max, y_max = coords
-            coords = [
-                x_min * img_width,
-                y_min * img_height,
-                x_max * img_width,
-                y_max * img_height,
-            ]
-        elif _resolve_assume_qwen_normalized(assume_qwen_normalized) and 0.0 <= min_coord <= 1000.0:
-            x_min, y_min, x_max, y_max = coords
-            coords = [
-                (x_min / 1000.0) * img_width,
-                (y_min / 1000.0) * img_height,
-                (x_max / 1000.0) * img_width,
-                (y_max / 1000.0) * img_height,
-            ]
-
     x1, y1, x2, y2 = coords
     if x1 > x2:
         x1, x2 = x2, x1
@@ -150,19 +130,15 @@ def _convert_bbox_coords_to_qwen(
     except (TypeError, ValueError):
         return None
 
-    max_coord = max(coords)
-    if 0.0 <= max_coord <= 1.0:
-        coords = [c * 1000.0 for c in coords]
-    else:
-        if not img_width or not img_height:
-            return None
-        x_min, y_min, x_max, y_max = coords
-        coords = [
-            (x_min / img_width) * 1000.0,
-            (y_min / img_height) * 1000.0,
-            (x_max / img_width) * 1000.0,
-            (y_max / img_height) * 1000.0,
-        ]
+    if not img_width or not img_height:
+        return None
+    x_min, y_min, x_max, y_max = coords
+    coords = [
+        (x_min / img_width) * 1000.0,
+        (y_min / img_height) * 1000.0,
+        (x_max / img_width) * 1000.0,
+        (y_max / img_height) * 1000.0,
+    ]
 
     x1, y1, x2, y2 = coords
     if x1 > x2:
