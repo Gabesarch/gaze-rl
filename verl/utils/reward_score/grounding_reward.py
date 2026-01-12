@@ -111,10 +111,10 @@ def _convert_bbox_coords(
         return None
 
     x1, y1, x2, y2 = coords
-    if x1 > x2:
-        x1, x2 = x2, x1
-    if y1 > y2:
-        y1, y2 = y2, y1
+    # if x1 > x2:
+    #     x1, x2 = x2, x1
+    # if y1 > y2:
+    #     y1, y2 = y2, y1
     return np.array([x1, y1, x2, y2], dtype=float)
 
 
@@ -140,11 +140,13 @@ def _convert_bbox_coords_to_qwen(
         max(0.0, min(float(round((y_max / img_height) * 1000.0)), 1000.0)),
     ]
 
+
+    # delete this 
     x1, y1, x2, y2 = coords
-    if x1 > x2:
-        x1, x2 = x2, x1
-    if y1 > y2:
-        y1, y2 = y2, y1
+    # if x1 > x2:
+    #     x1, x2 = x2, x1
+    # if y1 > y2:
+    #     y1, y2 = y2, y1
     return np.array([x1, y1, x2, y2], dtype=float)
 
 

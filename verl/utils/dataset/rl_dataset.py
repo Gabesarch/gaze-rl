@@ -604,17 +604,20 @@ class RLHFDataset(Dataset):
 
                 if self.normalize_bbox_to_1000:
                     primary_size = next((size for size in image_sizes if size), None)
+                    if primary_size is None:
+                        logger.warning("No image size found for sample %s", row_dict["id"])
+                        # continue
                     reward_model = row_dict.get("reward_model")
                     reward_type = row_dict.get("extra_info", {}).get("reward_type")
-                    if isinstance(reward_type, str) and reward_type.lower() in {"grounding", "clicking"}:
-                        if isinstance(reward_model, dict) and primary_size is not None:
-                            normalized_truth = self._maybe_normalize_bbox_ground_truth(
-                                reward_model.get("ground_truth"),
-                                primary_size,
-                            )
-                            if normalized_truth is not None:
-                                reward_model["ground_truth"] = normalized_truth
-                                row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
+                    # if isinstance(reward_type, str) and reward_type.lower() in {"grounding", "clicking"}:
+                    if isinstance(reward_model, dict) and primary_size is not None:
+                        normalized_truth = self._maybe_normalize_bbox_ground_truth(
+                            reward_model.get("ground_truth"),
+                            primary_size,
+                        )
+                        if normalized_truth is not None:
+                            reward_model["ground_truth"] = normalized_truth
+                            row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
 
             videos = None
             row_dict_videos = row_dict.pop(self.video_key, None)
