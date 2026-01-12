@@ -298,6 +298,16 @@ DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT
 # print nodelist of current job
 squeue -u "${SLURM_JOB_USER:-$USER}"
 
+TRAINER_ESI_REDUNDANT_TIME=1500  # 25 min buffer before SLURM end time
+
+# Slurm end-time -> env var used by should_save_ckpt_esi(...)
+if [ -n "$SLURM_JOB_ID" ]; then
+  END_TIME=$(scontrol show job "$SLURM_JOB_ID" | sed -n 's/.*EndTime=\([^ ]*\).*/\1/p')
+  if [ -n "$END_TIME" ] && [ "$END_TIME" != "Unknown" ]; then
+    export MLP_CURRENT_CAPACITY_BLOCK_EXPIRATION_TIMESTAMP=$(date -d "$END_TIME" +%s)
+  fi
+fi
+
 # python3 -m verl.trainer.main_ppo \
 python3 -m recipe.dapo.main_dapo \
     algorithm.adv_estimator=$ADV_ESTIMATOR \
@@ -388,6 +398,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.save_freq=$TRAINER_SAVE_FREQ \
     trainer.test_freq=$TRAINER_TEST_FREQ \
     trainer.default_local_dir=$DEFAULT_LOCAL_DIR \
+    trainer.esi_redundant_time=$TRAINER_ESI_REDUNDANT_TIME \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
     trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \

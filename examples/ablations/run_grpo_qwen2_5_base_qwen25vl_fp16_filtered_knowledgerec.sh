@@ -1,13 +1,24 @@
 #!/bin/bash
-#SBATCH --job-name=verl_grpo_qwen2_5
-#SBATCH --nodes=1 
-#SBATCH --mem=748G
-#SBATCH --cpus-per-task=64
-#SBATCH --gres=gpu:8
-#SBATCH --time=72:00:00
+#SBATCH --job-name=verl_grpo_qwen2_5vl_mix_all
 #SBATCH --partition=pli-c
-#SBATCH --output=slurm/output/output_%j.log
-#SBATCH --error=slurm/error/error_%j.log
+#SBATCH --nodes=1
+#SBATCH --gres=gpu:8
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=768G
+#SBATCH --time=24:00:00
+#SBATCH --array=1-3%1
+#SBATCH --output=slurm/output/%x_%A_%a.log
+#SBATCH --error=slurm/error/%x_%A_%a.log
+
+##SBATCH --job-name=verl_grpo_qwen2_5
+##SBATCH --nodes=1 
+##SBATCH --mem=748G
+##SBATCH --cpus-per-task=64
+##SBATCH --gres=gpu:8
+##SBATCH --time=72:00:00
+##SBATCH --partition=pli-c
+##SBATCH --output=slurm/output/output_%j.log
+##SBATCH --error=slurm/error/error_%j.log
 
 set -x
 ENGINE=${1:-vllm}
@@ -48,7 +59,9 @@ MODE="chartocr-baseqwen2_5vl7b"
 if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
-
+  
+  DATE_TIME="20260111_121500"
+  
   # # 100k unfiltered
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_KNOWLEDGE_AND_RECOGNITION_100k_${DATE_TIME}"
   # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/KNOWLEDGE_AND_RECOGNITION_100k/train_rl.verl.jsonl"
@@ -292,12 +305,24 @@ ACTOR_LR_WARMUP_STEPS=40
 # TRAINER_TEST_FREQ=20
 # ACTOR_LR_WARMUP_STEPS=5
 
+TRAINER_ESI_REDUNDANT_TIME=1500
+
 TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 
 # print nodelist of current job
 squeue -u "${SLURM_JOB_USER:-$USER}"
+
+# Slurm end-time -> env var used by should_save_ckpt_esi(...)
+if [ -n "$SLURM_JOB_ID" ]; then
+  END_TIME=$(scontrol show job "$SLURM_JOB_ID" | sed -n 's/.*EndTime=\([^ ]*\).*/\1/p')
+  if [ -n "$END_TIME" ] && [ "$END_TIME" != "Unknown" ]; then
+    export MLP_CURRENT_CAPACITY_BLOCK_EXPIRATION_TIMESTAMP=$(date -d "$END_TIME" +%s)
+  fi
+fi
+
+
 
 # python3 -m verl.trainer.main_ppo \
 python3 -m recipe.dapo.main_dapo \
@@ -388,6 +413,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.save_freq=$TRAINER_SAVE_FREQ \
     trainer.test_freq=$TRAINER_TEST_FREQ \
     trainer.default_local_dir=$DEFAULT_LOCAL_DIR \
+    trainer.esi_redundant_time=$TRAINER_ESI_REDUNDANT_TIME \
     trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
     trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
     trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \

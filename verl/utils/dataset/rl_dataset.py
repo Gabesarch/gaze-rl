@@ -235,6 +235,8 @@ class RLHFDataset(Dataset):
         print(f"dataset len: {len(self.dataframe)}")
 
         self.dataframe = self.maybe_filter_out_long_prompts(self.dataframe)
+        if self.normalize_bbox_to_1000:
+            self.dataframe = self.maybe_filter_missing_image_size(self.dataframe)
 
         print(f"after filtering, dataset len: {len(self.dataframe)}")
 
@@ -289,6 +291,42 @@ class RLHFDataset(Dataset):
 
             print(f"filter dataset len: {len(dataframe)}")
             print(f"Filtered {len_before - len(dataframe)} overlong prompts.")
+        return dataframe
+
+    def maybe_filter_missing_image_size(self, dataframe: datasets.Dataset = None):
+        if dataframe is None:
+            return dataframe
+
+        image_key = self.image_key
+        prepare_image_with_size = self._prepare_image_with_size
+
+        def has_image_size(doc) -> bool:
+            extra_info = doc.get("extra_info") or {}
+            reward_type = extra_info.get("reward_type")
+            if not isinstance(reward_type, str) or reward_type.lower() not in {"grounding", "clicking"}:
+                return True
+
+            images = doc.get(image_key) or extra_info.get("images")
+            if not images:
+                return False
+
+            for image in images:
+                _, image_size = prepare_image_with_size(image)
+                if image_size:
+                    return True
+            return False
+
+        print("Start filtering samples missing image size for bbox normalization...")
+        len_before = len(dataframe)
+
+        dataframe = dataframe.filter(
+            has_image_size,
+            num_proc=self.num_workers,
+            desc="Filtering samples missing image size for bbox normalization",
+        )
+
+        print(f"filter dataset len: {len(dataframe)}")
+        print(f"Filtered {len_before - len(dataframe)} samples missing image size.")
         return dataframe
 
     def resume_dataset_state(self):
@@ -565,8 +603,9 @@ class RLHFDataset(Dataset):
         Note that we also return the raw_input_ids so that it can be combined with other chat template
         """
         row_dict: dict = self.dataframe[item]
-        if self.normalize_bbox_to_1000:
-            self._maybe_rewrite_question(row_dict)
+        # Do not rewrite question - handled in dataset preprocessing now.
+        # if self.normalize_bbox_to_1000:
+        #     self._maybe_rewrite_question(row_dict)
         messages = self._build_messages(row_dict)
         model_inputs = {}
 
@@ -603,21 +642,8 @@ class RLHFDataset(Dataset):
                 multi_modal_data["image"] = images
 
                 if self.normalize_bbox_to_1000:
-                    primary_size = next((size for size in image_sizes if size), None)
-                    if primary_size is None:
-                        logger.warning("No image size found for sample %s", row_dict["id"])
-                        # continue
-                    reward_model = row_dict.get("reward_model")
-                    reward_type = row_dict.get("extra_info", {}).get("reward_type")
-                    # if isinstance(reward_type, str) and reward_type.lower() in {"grounding", "clicking"}:
-                    if isinstance(reward_model, dict) and primary_size is not None:
-                        normalized_truth = self._maybe_normalize_bbox_ground_truth(
-                            reward_model.get("ground_truth"),
-                            primary_size,
-                        )
-                        if normalized_truth is not None:
-                            reward_model["ground_truth"] = normalized_truth
-                            row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
+                    # Keep GT in absolute pixels; reward layer handles 0-1000 conversion.
+                    row_dict["extra_info"].setdefault("normalize_bbox_to_1000", True)
 
             videos = None
             row_dict_videos = row_dict.pop(self.video_key, None)
