@@ -134,10 +134,10 @@ def _convert_bbox_coords_to_qwen(
         return None
     x_min, y_min, x_max, y_max = coords
     coords = [
-        (x_min / img_width) * 1000.0,
-        (y_min / img_height) * 1000.0,
-        (x_max / img_width) * 1000.0,
-        (y_max / img_height) * 1000.0,
+        max(0.0, min(float(round((x_min / img_width) * 1000.0)), 1000.0)),
+        max(0.0, min(float(round((y_min / img_height) * 1000.0)), 1000.0)),
+        max(0.0, min(float(round((x_max / img_width) * 1000.0)), 1000.0)),
+        max(0.0, min(float(round((y_max / img_height) * 1000.0)), 1000.0)),
     ]
 
     x1, y1, x2, y2 = coords

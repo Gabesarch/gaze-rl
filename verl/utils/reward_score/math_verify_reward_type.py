@@ -140,6 +140,7 @@ def _extract_image_size(extra_info: Any) -> tuple[int, int] | None:
 
 
 def _extract_normalize_bbox_to_1000(extra_info: Any) -> bool | None:
+    """Prefer extra_info["normalize_bbox_to_1000"]; CGS_QWEN_BBOX_NORMALIZED/CGS_QWEN_POINT_NORMALIZED are deprecated."""
     if not isinstance(extra_info, dict):
         return None
     if "normalize_bbox_to_1000" in extra_info:

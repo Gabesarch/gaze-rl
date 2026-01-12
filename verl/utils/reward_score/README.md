@@ -31,7 +31,7 @@ If `reward_type` is missing or unrecognized, it falls back to a math_verify-styl
 - Predictions are treated as absolute pixels by default. Values in `[0, 1]` are treated as tiny absolute coordinates (no implicit normalization).
 - When `extra_info["normalize_bbox_to_1000"]` is true:
   - Predictions are assumed to be in 0-1000 normalized coordinates.
-  - Ground-truth boxes are converted from absolute pixels to 0-1000 using image size.
+  - Ground-truth boxes are converted from absolute pixels to 0-1000 using image size (rounded, clamped to [0, 1000]).
   - Only the ground truth is converted; predictions are left as-is.
 - Image size is read from `extra_info["image_sizes"]` or `extra_info["image_size"]`; if missing,
   image dimensions are loaded from `extra_info["images"]` paths.
