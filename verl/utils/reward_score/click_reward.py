@@ -18,6 +18,13 @@ __all__ = [
 ]
 
 
+def _resolve_assume_qwen_normalized(assume_qwen_normalized: Optional[bool]) -> bool:
+    if assume_qwen_normalized is not None:
+        return assume_qwen_normalized
+    point_env = os.getenv("CGS_QWEN_POINT_NORMALIZED", "0").lower() not in {"0", "false", "no"}
+    return point_env or grounding_reward.ASSUME_QWEN_NORMALIZED_BBOX
+
+
 def _parse_point_prediction(
     text: str,
     img_width: int,
@@ -38,6 +45,10 @@ def _parse_point_prediction(
     except (ValueError, TypeError):
         return None
 
+    use_qwen_normalized = _resolve_assume_qwen_normalized(assume_qwen_normalized)
+    if use_qwen_normalized:
+        return np.array([x_raw, y_raw], dtype=float)
+
     # Heuristic: accept absolute pixels if they already fit the image.
     if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
         return np.array([x_raw, y_raw], dtype=float)
@@ -45,19 +56,6 @@ def _parse_point_prediction(
     # Accept normalized [0,1].
     if 0.0 <= x_raw <= 1.0 and 0.0 <= y_raw <= 1.0:
         return np.array([x_raw * img_width, y_raw * img_height], dtype=float)
-
-    # Fall back to Qwen 0-1000 normalized coordinates.
-    assume_norm = (
-        os.getenv("CGS_QWEN_POINT_NORMALIZED", "0").lower() not in {"0", "false", "no"}
-        if assume_qwen_normalized is None
-        else assume_qwen_normalized
-    )
-    if assume_norm and 0.0 <= x_raw <= 1000.0 and 0.0 <= y_raw <= 1000.0:
-        return grounding_reward.convert_qwen_point_to_standard([x_raw, y_raw], img_width, img_height)
-
-    # Accept absolute pixels if they already fit the image.
-    if 0 <= x_raw <= img_width and 0 <= y_raw <= img_height:
-        return np.array([x_raw, y_raw], dtype=float)
 
     return None
 
@@ -102,24 +100,28 @@ def compute_score_accuracy(
         except Exception:
             return 0.0
 
+    use_qwen_normalized = _resolve_assume_qwen_normalized(assume_qwen_normalized)
     pred_point = _parse_point_prediction(
         predict_str,
         img_width,
         img_height,
-        assume_qwen_normalized=assume_qwen_normalized,
+        assume_qwen_normalized=use_qwen_normalized,
     )
     if pred_point is None:
         return 0.0
 
-    if assume_qwen_normalized:
+    if use_qwen_normalized:
         gt_bboxes = _parse_ground_truth_bboxes(
             ground_truth,
             img_width=img_width,
             img_height=img_height,
-            assume_qwen_normalized=assume_qwen_normalized,
+            assume_qwen_normalized=use_qwen_normalized,
         )
     else:
-        gt_bboxes = _parse_ground_truth_bboxes(ground_truth)
+        gt_bboxes = _parse_ground_truth_bboxes(
+            ground_truth,
+            assume_qwen_normalized=use_qwen_normalized,
+        )
     if not gt_bboxes:
         return 0.0
 
