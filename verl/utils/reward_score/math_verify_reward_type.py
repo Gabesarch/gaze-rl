@@ -371,7 +371,14 @@ def _default_acc_reward(
         pred_target = stripped_predicted
 
     try:
-        verified = verify(gold_target, pred_target, timeout_seconds=_VERIFY_TIMEOUT)
+        verified = verify(
+            gold_target, 
+            pred_target, 
+            float_rounding=6,
+            strict=True,
+            allow_set_relation_comp=False,
+            timeout_seconds=_VERIFY_TIMEOUT
+            )
     except TimeoutException:
         _log_timeout("default_verify", truth, stripped_predicted)
         verified = False
