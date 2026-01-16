@@ -338,6 +338,10 @@ def _web_action_reward(stripped_predicted: str, truth: str, **_: Any) -> float:
 def _default_acc_reward(
     stripped_predicted: str, truth: str, use_boxed: bool = False, extra_info=None  # noqa: ARG001
 ) -> float:
+
+    _VERIFY_TIMEOUT=1
+    _PARSE_TIMEOUT=1
+    
     if stripped_predicted.strip().lower() == truth.strip().lower():
         return 1.0
 
@@ -384,19 +388,6 @@ def _default_acc_reward(
         verified = False
     except Exception:
         verified = False
-
-    if not verified:
-        try:
-            tolerance = _extract_tolerance(extra_info)
-            if tolerance is not None and gold_parsed:
-                pred_candidates: list[Basic | MatrixBase | str] = pred_parsed if pred_parsed else [stripped_predicted]
-                if _compare_within_tolerance(gold_parsed, pred_candidates, tolerance):
-                    verified = True
-        except TimeoutException:
-            _log_timeout("tolerance_verify", truth, stripped_predicted)
-            verified = False
-        except Exception:
-            pass
 
     return 1.0 if verified else 0.0
 
