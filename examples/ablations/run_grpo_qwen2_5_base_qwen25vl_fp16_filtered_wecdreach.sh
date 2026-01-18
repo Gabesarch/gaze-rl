@@ -1,12 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=verl_grpo_qwen2_5
+#SBATCH --job-name=verl_grpo_qwen2_5_chart_redo
 #SBATCH --nodes=1 
 #SBATCH --mem=918G
 #SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
-#SBATCH --time=48:00:00
-#SBATCH --partition=ailab
-#SBATCH --exclusive
+#SBATCH --time=72:00:00
+#SBATCH --partition=pli-c
 #SBATCH --output=slurm/output/output_%j.log
 #SBATCH --error=slurm/error/error_%j.log
 
@@ -70,15 +69,20 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/train_rl.verl.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
 
-  DATE_TIME="20251123_104204"
+  # DATE_TIME="20251123_104204"
 
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
-  TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.filtered.jsonl"
-  VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
+  # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_100k_${DATE_TIME}"
+  # TRAIN_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/train_rl.verl.filtered.jsonl"
+  # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
 
   # TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_100k_WITH_ECDREACH_FILTERED_${DATE_TIME}"
   # TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/processed/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053/Qwen3VL_FILTERING_Chart_and_OCR_HARD_WITH_ECDREACH_100k_RL_20251108_102053_filters.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_100k/val_rl.verl.jsonl"
+
+  # filter 200k, keep 100k, answer filtering
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_200k_CRITERIONFILTER_ANSWERFILTER_KEEP100k_SECONDTRAIN_${DATE_TIME}"
+  TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_200k/Qwen3VL_CRITERIONFILTER_ANSWERFILTER_Chart_and_OCR_HARD_WITH_ECDREACH_200k_KEEP100k_RL_20251120_223232_filters.verl.jsonl"
+  VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_200k/Qwen3VL_CRITERIONFILTER_ANSWERFILTER_Chart_and_OCR_HARD_WITH_ECDREACH_200k_KEEP100k_RL_20251120_223232_filters_val.verl.jsonl"
 
 elif [ "$MODE" == "chartocr-qwen3vl235b-distilled-qwen2_5vl7b" ]; then
 
