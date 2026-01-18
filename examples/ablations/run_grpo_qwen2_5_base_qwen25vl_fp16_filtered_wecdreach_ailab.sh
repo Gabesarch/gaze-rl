@@ -1,11 +1,11 @@
 #!/bin/bash
-#SBATCH --job-name=verl_grpo_qwen2_5
+#SBATCH --job-name=verl_grpo_qwen2_5_chart_redo
 #SBATCH --nodes=1 
 #SBATCH --mem=748G
 #SBATCH --cpus-per-task=32
-#SBATCH --gres=gpu:4
-#SBATCH --time=48:00:00
-#SBATCH --partition=ailab
+#SBATCH --gres=gpu:8
+#SBATCH --time=72:00:00
+#SBATCH --partition=pli-c
 #SBATCH --output=slurm/output/output_%j.log
 #SBATCH --error=slurm/error/error_%j.log
 
@@ -146,7 +146,7 @@ export WANDB_MODE=offline
 
 export TQDM_MININTERVAL=10
 
-NUM_GPUS=4 # number of gpus on node
+NUM_GPUS=8 # number of gpus on node
 
 export NCCL_DEBUG=INFO
 export NCCL_ASYNC_ERROR_HANDLING=1
