@@ -379,6 +379,13 @@ def create_rl_sampler(data_config, dataset):
     import torch
     from torch.utils.data import RandomSampler, SequentialSampler
 
+    if data_config.get("per_batch_domain_weights", None) is not None:
+        if data_config.sampler is not None and data_config.sampler.get("class_path", None) is not None:
+            print("Warning: per_batch_domain_weights overrides data.sampler; ignoring custom sampler.")
+        batch_size = data_config.get("gen_batch_size", data_config.train_batch_size)
+        seed = data_config.get("seed", 18)
+        return dataset.build_domain_sampler(batch_size=batch_size, seed=seed, shuffle=data_config.shuffle)
+
     if data_config.sampler is not None and data_config.sampler.get("class_path", None) is not None:
         curriculum_class = load_extern_type(
             data_config.sampler.class_path,

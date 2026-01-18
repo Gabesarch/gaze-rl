@@ -28,13 +28,223 @@ import numpy as np
 import torch
 from omegaconf import DictConfig, ListConfig
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import Dataset, Sampler
+try:
+    from torchdata.stateful_dataloader.stateful import Stateful
+except Exception:  # pragma: no cover - fallback when torchdata is unavailable
+    class Stateful:  # type: ignore[no-redef]
+        pass
 from transformers import PreTrainedTokenizer, ProcessorMixin
 
 import verl.utils.torch_functional as verl_F
 from verl.utils.model import compute_position_id_with_mask
 
 logger = logging.getLogger(__name__)
+
+def _parse_per_batch_domain_weights(raw):
+    if raw is None:
+        return None
+    if isinstance(raw, dict):
+        weights = dict(raw)
+    elif isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return None
+        if raw.startswith("{") or raw.startswith("["):
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                weights = parsed
+            elif isinstance(parsed, list):
+                weights = {}
+                for item in parsed:
+                    if isinstance(item, dict):
+                        name = item.get("name") or item.get("domain")
+                        weight = item.get("weight") or item.get("value")
+                        if name is None or weight is None:
+                            raise ValueError(f"Invalid domain weight entry: {item!r}")
+                        weights[str(name)] = float(weight)
+                    elif isinstance(item, (list, tuple)) and len(item) == 2:
+                        weights[str(item[0])] = float(item[1])
+                    else:
+                        raise ValueError(f"Invalid domain weight entry: {item!r}")
+            else:
+                raise ValueError("per_batch_domain_weights JSON must be dict or list")
+        else:
+            weights = {}
+            for part in raw.split(","):
+                part = part.strip()
+                if not part:
+                    continue
+                if ":" not in part:
+                    raise ValueError(
+                        "per_batch_domain_weights must be 'name:weight' pairs separated by commas"
+                    )
+                name, value = part.split(":", 1)
+                name = name.strip()
+                value = value.strip()
+                if not name:
+                    raise ValueError("per_batch_domain_weights contains empty domain name")
+                weights[name] = float(value)
+    elif isinstance(raw, (list, tuple)):
+        weights = {}
+        for item in raw:
+            if isinstance(item, dict):
+                name = item.get("name") or item.get("domain")
+                weight = item.get("weight") or item.get("value")
+                if name is None or weight is None:
+                    raise ValueError(f"Invalid domain weight entry: {item!r}")
+                weights[str(name)] = float(weight)
+            elif isinstance(item, (list, tuple)) and len(item) == 2:
+                weights[str(item[0])] = float(item[1])
+            elif isinstance(item, str):
+                if ":" not in item:
+                    raise ValueError(f"Invalid domain weight entry: {item!r}")
+                name, value = item.split(":", 1)
+                weights[name.strip()] = float(value.strip())
+            else:
+                raise ValueError(f"Invalid domain weight entry: {item!r}")
+    else:
+        raise TypeError(f"Unsupported per_batch_domain_weights type: {type(raw).__name__}")
+
+    filtered = {}
+    for name, value in weights.items():
+        try:
+            weight = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"Invalid weight for domain '{name}': {value!r}") from None
+        if not np.isfinite(weight):
+            raise ValueError(f"Non-finite weight for domain '{name}': {weight!r}")
+        if weight > 0:
+            filtered[str(name)] = weight
+    if not filtered:
+        raise ValueError("per_batch_domain_weights must contain at least one positive weight")
+    total = sum(filtered.values())
+    return {name: weight / total for name, weight in filtered.items()}
+
+
+class PerBatchDomainSampler(Sampler[int], Stateful):
+    def __init__(self, domain2indices, domain_weights, batch_size, total_size, seed=18, shuffle=True):
+        self.domain_names = list(domain_weights.keys())
+        self.domain_weights = [domain_weights[name] for name in self.domain_names]
+        self.domain2indices = {
+            name: np.array(domain2indices[name], dtype=np.int64, copy=True) for name in self.domain_names
+        }
+        self.batch_size = int(batch_size)
+        if self.batch_size <= 0:
+            raise ValueError(f"batch_size must be positive, got {batch_size}")
+        self.seed = int(seed)
+        self.shuffle = bool(shuffle)
+        self.rng = np.random.default_rng(self.seed)
+        self._batch_counts = self._compute_batch_counts()
+        self._domain_perm = {}
+        self._domain_pos = {}
+        self.epoch = 0
+        self._batch_cursor = 0
+        self._epoch_started = False
+        for name in self.domain_names:
+            self._reshuffle(name)
+        self._num_samples = (int(total_size) // self.batch_size) * self.batch_size
+
+    def _compute_batch_counts(self):
+        raw = np.array(self.domain_weights, dtype=np.float64) * self.batch_size
+        counts = np.floor(raw).astype(np.int64)
+        remainder = raw - counts
+        leftover = int(self.batch_size - counts.sum())
+        if leftover > 0:
+            order = np.argsort(-remainder)
+            for i in range(leftover):
+                counts[order[i % len(order)]] += 1
+        return counts.tolist()
+
+    def _reshuffle(self, name):
+        if self.shuffle:
+            self._domain_perm[name] = self.rng.permutation(self.domain2indices[name])
+        else:
+            self._domain_perm[name] = self.domain2indices[name].copy()
+        self._domain_pos[name] = 0
+
+    def _take(self, name, count):
+        out = []
+        while len(out) < count:
+            perm = self._domain_perm[name]
+            pos = self._domain_pos[name]
+            remaining = len(perm) - pos
+            take = min(count - len(out), remaining)
+            if take > 0:
+                out.extend(perm[pos : pos + take])
+                pos += take
+            if pos >= len(perm):
+                self._reshuffle(name)
+                pos = self._domain_pos[name]
+            self._domain_pos[name] = pos
+        return out
+
+    def _start_epoch(self):
+        if self.shuffle:
+            self.rng = np.random.default_rng(self.seed + self.epoch)
+        for name in self.domain_names:
+            self._reshuffle(name)
+        self._batch_cursor = 0
+        self._epoch_started = True
+
+    def __iter__(self):
+        if not self._epoch_started:
+            self._start_epoch()
+        num_batches = self._num_samples // self.batch_size
+        for _ in range(self._batch_cursor, num_batches):
+            batch = []
+            for name, count in zip(self.domain_names, self._batch_counts, strict=True):
+                if count:
+                    batch.extend(self._take(name, int(count)))
+            if self.shuffle:
+                self.rng.shuffle(batch)
+            self._batch_cursor += 1
+            for idx in batch:
+                yield int(idx)
+        self.epoch += 1
+        self._epoch_started = False
+
+    def __len__(self):
+        return self._num_samples
+
+    def set_epoch(self, epoch):
+        self.epoch = int(epoch)
+        self._batch_cursor = 0
+        self._epoch_started = False
+
+    def state_dict(self):
+        return {
+            "domain_names": list(self.domain_names),
+            "epoch": self.epoch,
+            "batch_cursor": self._batch_cursor,
+            "epoch_started": self._epoch_started,
+            "rng_state": self.rng.bit_generator.state,
+            "domain_pos": dict(self._domain_pos),
+            "domain_perm": {k: v.copy() for k, v in self._domain_perm.items()},
+            "shuffle": self.shuffle,
+            "seed": self.seed,
+            "batch_size": self.batch_size,
+        }
+
+    def load_state_dict(self, state_dict):
+        if list(state_dict.get("domain_names", [])) != list(self.domain_names):
+            raise ValueError("PerBatchDomainSampler domain names do not match the saved state")
+        self.epoch = int(state_dict.get("epoch", 0))
+        self._batch_cursor = int(state_dict.get("batch_cursor", 0))
+        self._epoch_started = bool(state_dict.get("epoch_started", False))
+        self.shuffle = bool(state_dict.get("shuffle", self.shuffle))
+        self.seed = int(state_dict.get("seed", self.seed))
+        self.batch_size = int(state_dict.get("batch_size", self.batch_size))
+        rng_state = state_dict.get("rng_state")
+        if rng_state is not None:
+            self.rng.bit_generator.state = rng_state
+        domain_pos = state_dict.get("domain_pos", {})
+        domain_perm = state_dict.get("domain_perm", {})
+        for name in self.domain_names:
+            if name in domain_perm:
+                self._domain_perm[name] = np.array(domain_perm[name], dtype=np.int64, copy=True)
+            if name in domain_pos:
+                self._domain_pos[name] = int(domain_pos[name])
 
 
 # Task-type routing is keyed off per-sample metadata because the new datasets
@@ -208,9 +418,15 @@ class RLHFDataset(Dataset):
         self.filter_prompts = config.get("filter_prompts", True)
         self.serialize_dataset = False
         self.return_multi_modal_inputs = config.get("return_multi_modal_inputs", True)
+        self.per_batch_domain_weights = _parse_per_batch_domain_weights(
+            config.get("per_batch_domain_weights", None)
+        )
+        self.domain2indices = None
+        self.domain_weights = None
 
         self._download()
         self._read_files_and_tokenize()
+        self._prepare_domain_sampling()
 
     def _download(self, use_origin_parquet=False):
         from verl.utils.fs import copy_to_local
@@ -239,6 +455,52 @@ class RLHFDataset(Dataset):
             self.dataframe = self.maybe_filter_missing_image_size(self.dataframe)
 
         print(f"after filtering, dataset len: {len(self.dataframe)}")
+
+    def _prepare_domain_sampling(self):
+        if not self.per_batch_domain_weights:
+            return
+        if "ability" not in self.dataframe.column_names:
+            raise KeyError("per_batch_domain_weights requires an 'ability' column in the dataset")
+        abilities = np.asarray(self.dataframe["ability"], dtype=object)
+        if abilities.size == 0:
+            raise ValueError("Dataset is empty; cannot build per-batch domain sampler")
+
+        available_domains = set(np.unique(abilities))
+        filtered_weights = {}
+        for domain, weight in self.per_batch_domain_weights.items():
+            if domain not in available_domains:
+                logger.warning("per_batch_domain_weights domain '%s' not found in dataset", domain)
+                continue
+            filtered_weights[domain] = weight
+        if not filtered_weights:
+            raise ValueError("No per_batch_domain_weights domains were found in the dataset")
+
+        # Renormalize after filtering missing domains.
+        total = sum(filtered_weights.values())
+        self.domain_weights = {name: weight / total for name, weight in filtered_weights.items()}
+
+        self.domain2indices = {}
+        for domain in self.domain_weights:
+            self.domain2indices[domain] = np.where(abilities == domain)[0]
+
+        missing = available_domains - set(self.domain_weights.keys())
+        if missing:
+            logger.warning(
+                "per_batch_domain_weights does not include domains %s; they will be ignored",
+                sorted(missing),
+            )
+
+    def build_domain_sampler(self, batch_size, seed=18, shuffle=True):
+        if self.domain2indices is None or self.domain_weights is None:
+            raise RuntimeError("per_batch_domain_weights is not configured for this dataset")
+        return PerBatchDomainSampler(
+            domain2indices=self.domain2indices,
+            domain_weights=self.domain_weights,
+            batch_size=batch_size,
+            total_size=len(self.dataframe),
+            seed=seed,
+            shuffle=shuffle,
+        )
 
     def maybe_filter_out_long_prompts(self, dataframe: datasets.Dataset = None):
         # filter out too long prompts
