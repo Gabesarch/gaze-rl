@@ -330,6 +330,7 @@ class RayPPOTrainer:
             experiment_name=self.config.trainer.experiment_name,
         )
         self.image_key = None
+        self._esi_force_saved = False
 
         # if ref_in_actor is True, the reference policy will be actor without lora applied
         self.ref_in_actor = config.actor_rollout_ref.model.get("lora_rank", 0) > 0
@@ -1214,6 +1215,7 @@ class RayPPOTrainer:
                     max_steps_duration=self.max_steps_duration,
                     redundant_time=self.config.trainer.esi_redundant_time,
                 )
+                esi_force_save = esi_close_to_expiration and not self._esi_force_saved
                 # Check if the conditions for saving a checkpoint are met.
                 # The conditions include a mandatory condition (1) and
                 # one of the following optional conditions (2/3/4):
@@ -1222,12 +1224,14 @@ class RayPPOTrainer:
                 # 3. The current step number is a multiple of the save frequency.
                 # 4. The ESI(Elastic Server Instance)/training plan is close to expiration.
                 if self.config.trainer.save_freq > 0 and (
-                    is_last_step or self.global_steps % self.config.trainer.save_freq == 0 or esi_close_to_expiration
+                    is_last_step or self.global_steps % self.config.trainer.save_freq == 0 or esi_force_save
                 ):
-                    if esi_close_to_expiration:
+                    if esi_force_save:
                         print("Force saving checkpoint: ESI instance expiration approaching.")
                     with marked_timer("save_checkpoint", timing_raw, color="green"):
                         self._save_checkpoint()
+                    if esi_force_save:
+                        self._esi_force_saved = True
 
                 with marked_timer("stop_profile", timing_raw):
                     next_step_profile = (

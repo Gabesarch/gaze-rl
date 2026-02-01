@@ -1,11 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=verl_grpo_qwen2_5_chart_redo
 #SBATCH --nodes=1 
-#SBATCH --mem=748G
-#SBATCH --cpus-per-task=32
+#SBATCH --mem=968G
+#SBATCH --cpus-per-task=64
 #SBATCH --gres=gpu:8
-#SBATCH --time=72:00:00
 #SBATCH --partition=pli-c
+#SBATCH --time=24:00:00
+#SBATCH --array=1-3%1
 #SBATCH --output=slurm/output/output_%j.log
 #SBATCH --error=slurm/error/error_%j.log
 
@@ -50,6 +51,8 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
 
   MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
+  DATE_TIME="20260123_025237"
+
   # TRAIN_FILES="$DATA_ROOT/chart_and_ocr/train_rl.verl.jsonl"
   # VAL_FILES="$DATA_ROOT/chart_and_ocr/val_rl.verl.jsonl"
 
@@ -79,7 +82,7 @@ if [ "$MODE" == "chartocr-baseqwen2_5vl7b" ]; then
   # VAL_FILES="$DATA_ROOT/chart_and_ocr_HARD_WITH_ECDREACH_100k/val_rl.verl.jsonl"
 
   # filter 200k, keep 100k, answer filtering
-  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_200k_CRITERIONFILTER_ANSWERFILTER_KEEP100k_${DATE_TIME}"
+  TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen2_5_vl_7b_train_chartocr_HARD_WITH_ECDREACH_200k_CRITERIONFILTER_ANSWERFILTER_KEEP100k_SEED4_${DATE_TIME}"
   TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_200k/Qwen3VL_CRITERIONFILTER_ANSWERFILTER_Chart_and_OCR_HARD_WITH_ECDREACH_200k_KEEP100k_RL_20251120_223232_filters.verl.jsonl"
   VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/chart_and_ocr_HARD_WITH_ECDREACH_200k/Qwen3VL_CRITERIONFILTER_ANSWERFILTER_Chart_and_OCR_HARD_WITH_ECDREACH_200k_KEEP100k_RL_20251120_223232_filters_val.verl.jsonl"
 

@@ -530,7 +530,11 @@ class RLHFDataset(Dataset):
                         else None
                     )
 
-                    return len(processor(text=[raw_prompt], images=images, videos=videos)["input_ids"][0])
+                    try:
+                        return len(processor(text=[raw_prompt], images=images, videos=videos)["input_ids"][0])
+                    except ValueError:
+                        # Treat invalid image/video inputs as overlong so they get filtered out.
+                        return self.max_prompt_length + 1
 
             else:
 
