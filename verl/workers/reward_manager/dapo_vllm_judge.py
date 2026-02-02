@@ -14,19 +14,20 @@
 
 from __future__ import annotations
 
-import inspect
+import asyncio
 import json
+import logging
 import os
 import re
-from collections import defaultdict
-import logging
 import time
+import urllib.parse
+import urllib.request
+from collections import defaultdict
 from typing import Any
 
 import torch
 
 from verl import DataProto
-from verl.third_party.vllm import VLLM_SLEEP_LEVEL
 from verl.utils.reward_score import default_compute_score
 from verl.workers.reward_manager import register
 from verl.workers.reward_manager.abstract import AbstractRewardManager
@@ -38,7 +39,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @register("dapo_vllm_judge")
 class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
-    """DAPO reward manager with optional vLLM-based LLM judge."""
+    """DAPO reward manager with optional vLLM online judge via OpenAI API."""
 
     def __init__(
         self,
@@ -66,14 +67,29 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             )
 
         self.llm_judge_kwargs = llm_judge_kwargs or {}
-        self._llm = None
-        self._sampling_params = None
+        self._client = None
+        self._async_client = None
+        self._sampling_params: dict[str, Any] | None = None
 
-        self._judge_model_path = (
-            self.llm_judge_kwargs.get("model_path")
-            or self.llm_judge_kwargs.get("model")
-            or self.llm_judge_kwargs.get("path")
+        self._judge_model_name = self.llm_judge_kwargs.get("model_name", "qwen_vllm")
+        self._judge_api_key = self.llm_judge_kwargs.get("api_key") or os.environ.get("VLLM_API_KEY", "qwen")
+        self._judge_base_url = (
+            self.llm_judge_kwargs.get("base_url")
+            or os.environ.get("VLLM_JUDGE_BASE_URL")
         )
+        if self._judge_base_url is None:
+            port = (
+                self.llm_judge_kwargs.get("port")
+                or os.environ.get("VLLM_JUDGE_PORT")
+                or os.environ.get("VLLM_PORT")
+                or "8000"
+            )
+            self._judge_base_url = f"http://localhost:{port}/v1"
+        self._judge_server_root = self._judge_base_url
+        if self._judge_server_root.endswith("/v1"):
+            self._judge_server_root = self._judge_server_root[:-3]
+        self._judge_timeout = float(self.llm_judge_kwargs.get("timeout", 60))
+
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
         self._judge_prompt_path = self.llm_judge_kwargs.get(
             "prompt_path",
@@ -87,19 +103,20 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
                 self._judge_prompt_template = handle.read()
 
         self._judge_score_scale = self.llm_judge_kwargs.get("score_scale", "minus1_to_1")
-        self._judge_sleep_level = self.llm_judge_kwargs.get("sleep_level", VLLM_SLEEP_LEVEL)
+        self._judge_sleep_level = int(self.llm_judge_kwargs.get("sleep_level", 1))
         self._judge_enable_sleep = self.llm_judge_kwargs.get("enable_sleep_mode", True)
         self._judge_wake_tags = self.llm_judge_kwargs.get("wake_tags", ["kv_cache", "weights"])
         self._judge_log_outputs = self.llm_judge_kwargs.get("log_outputs", True)
         self._debug_enabled = bool(self.llm_judge_kwargs.get("debug_enabled", True))
-        self._debug_output_dir = self.llm_judge_kwargs.get("debug_output_dir", "/home/gs1693/repo/reason-vlm/reason-vlm-rl/outputs/test")
+        self._debug_output_dir = self.llm_judge_kwargs.get(
+            "debug_output_dir",
+            os.path.join(repo_root, "outputs", "llm_judge_debug"),
+        )
         self._debug_max_items = int(self.llm_judge_kwargs.get("debug_max_items", 16))
         self._debug_saved = 0
         self._debug_every = int(self.llm_judge_kwargs.get("debug_every", 1))
         self._debug_file_path = None
         if self._debug_enabled:
-            if self._debug_output_dir is None:
-                self._debug_output_dir = os.path.join(repo_root, "outputs", "llm_judge_debug")
             os.makedirs(self._debug_output_dir, exist_ok=True)
             timestamp = time.strftime("%Y%m%d_%H%M%S")
             self._debug_file_path = os.path.join(
@@ -115,120 +132,122 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         _LOGGER.info("%s", message)
         print(f"[llm_judge] {message}")
 
-    def _ensure_llm(self) -> None:
-        if self._llm is not None:
+    def _ensure_client(self) -> None:
+        if self._client is not None and self._async_client is not None:
             return
-        if not self._judge_model_path:
-            raise ValueError("llm_judge_kwargs.model_path (or model) must be provided for LLM judge.")
-
         try:
-            from vllm import LLM, SamplingParams
-        except Exception as exc:
-            raise RuntimeError("vLLM is required for LLM judge reward but is not available.") from exc
+            from openai import AsyncOpenAI, OpenAI
+        except Exception:
+            try:
+                from openai import OpenAI
+            except Exception as exc:
+                raise RuntimeError("openai python client is required for LLM judge reward.") from exc
+            AsyncOpenAI = None
 
-        engine_kwargs = dict(self.llm_judge_kwargs.get("engine_kwargs", {}) or {})
-        max_model_len = self.llm_judge_kwargs.get("max_model_len")
-        tensor_parallel_size = int(self.llm_judge_kwargs.get("tensor_parallel_size", 1))
-        _LOGGER.info(
-            "Initializing vLLM judge model=%s tp=%s dtype=%s max_model_len=%s",
-            self._judge_model_path,
-            tensor_parallel_size,
-            self.llm_judge_kwargs.get("dtype", "float16"),
-            max_model_len,
-        )
-        self._debug(
-            f"init vLLM model_path={self._judge_model_path} tp={tensor_parallel_size} "
-            f"dtype={self.llm_judge_kwargs.get('dtype','float16')} max_model_len={max_model_len}"
-        )
+        if not self._judge_base_url:
+            raise ValueError("llm_judge_kwargs.base_url or VLLM_JUDGE_BASE_URL must be set for online judge.")
+        _LOGGER.info("Initializing vLLM judge client base_url=%s model=%s", self._judge_base_url, self._judge_model_name)
+        self._debug(f"init client base_url={self._judge_base_url} model={self._judge_model_name}")
 
-        self._llm = LLM(
-            model=self._judge_model_path,
-            enable_sleep_mode=self._judge_enable_sleep,
-            tensor_parallel_size=tensor_parallel_size,
-            distributed_executor_backend=engine_kwargs.pop("distributed_executor_backend", "mp"),
-            dtype=self.llm_judge_kwargs.get("dtype", "bfloat16"),
-            enforce_eager=self.llm_judge_kwargs.get("enforce_eager", True),
-            gpu_memory_utilization=self.llm_judge_kwargs.get("gpu_memory_utilization", 0.3),
-            disable_custom_all_reduce=True,
-            skip_tokenizer_init=False,
-            max_model_len=max_model_len,
-            max_num_seqs=self.llm_judge_kwargs.get("max_num_seqs", 32),
-            load_format=self.llm_judge_kwargs.get("load_format", "auto"),
-            disable_log_stats=self.llm_judge_kwargs.get("disable_log_stats", True),
-            max_num_batched_tokens=self.llm_judge_kwargs.get("max_num_batched_tokens"),
-            enable_chunked_prefill=self.llm_judge_kwargs.get("enable_chunked_prefill", False),
-            enable_prefix_caching=self.llm_judge_kwargs.get("enable_prefix_caching", False),
-            trust_remote_code=self.llm_judge_kwargs.get("trust_remote_code", False),
-            seed=self.llm_judge_kwargs.get("seed", 18),
-            **engine_kwargs,
-        )
-
-        sampling_kwargs = {
-            "n": 1,
+        if self._client is None:
+            self._client = OpenAI(
+                api_key=self._judge_api_key, base_url=self._judge_base_url, timeout=self._judge_timeout
+            )
+        if self._async_client is None and AsyncOpenAI is not None:
+            self._async_client = AsyncOpenAI(
+                api_key=self._judge_api_key, base_url=self._judge_base_url, timeout=self._judge_timeout
+            )
+        self._sampling_params = {
             "temperature": self.llm_judge_kwargs.get("temperature", 0.0),
             "top_p": self.llm_judge_kwargs.get("top_p", 1.0),
-            "top_k": self.llm_judge_kwargs.get("top_k", -1),
-            "min_p": self.llm_judge_kwargs.get("min_p", 0.0),
             "max_tokens": self.llm_judge_kwargs.get("max_tokens", 2048),
-            "repetition_penalty": self.llm_judge_kwargs.get("repetition_penalty", 1.0),
+            "presence_penalty": self.llm_judge_kwargs.get("presence_penalty", 0.0),
+            "frequency_penalty": self.llm_judge_kwargs.get("frequency_penalty", 0.0),
         }
-        reserved_keys = {
-            "model_path",
-            "model",
-            "path",
-            "prompt_path",
-            "prompt_template",
-            "engine_kwargs",
-            "tensor_parallel_size",
-            "dtype",
-            "enforce_eager",
-            "gpu_memory_utilization",
-            "disable_log_stats",
-            "max_model_len",
-            "max_num_seqs",
-            "max_num_batched_tokens",
-            "enable_chunked_prefill",
-            "enable_prefix_caching",
-            "trust_remote_code",
-            "seed",
-            "score_scale",
-            "sleep_level",
-            "enable_sleep_mode",
-            "wake_tags",
-            "debug_enabled",
-            "debug_output_dir",
-            "debug_max_items",
-            "debug_every",
-            "log_outputs",
-        }
-        sample_template = SamplingParams()
-        for key, value in self.llm_judge_kwargs.items():
-            if key in reserved_keys or key in sampling_kwargs or value is None:
-                continue
-            if hasattr(sample_template, key):
-                sampling_kwargs[key] = value
+        self._extra_body = {}
+        if self.llm_judge_kwargs.get("top_k") is not None:
+            self._extra_body["top_k"] = self.llm_judge_kwargs.get("top_k")
+        if self.llm_judge_kwargs.get("min_p") is not None:
+            self._extra_body["min_p"] = self.llm_judge_kwargs.get("min_p")
         stop = self.llm_judge_kwargs.get("stop")
         if stop:
-            sampling_kwargs["stop"] = stop
+            self._sampling_params["stop"] = stop
+        _LOGGER.info("Initialized vLLM judge sampling params=%s", self._sampling_params)
+        self._debug(f"sampling params {self._sampling_params}")
+        if self._extra_body:
+            _LOGGER.info("Initialized vLLM judge extra_body=%s", self._extra_body)
+            self._debug(f"extra_body {self._extra_body}")
 
-        self._sampling_params = SamplingParams(**sampling_kwargs)
-        _LOGGER.info("Initialized vLLM judge SamplingParams=%s", sampling_kwargs)
-        self._debug(f"sampling params {sampling_kwargs}")
+    def _post_sleep_wake(self, action: str, level: int | None = None, tags: list[str] | None = None) -> None:
+        if not self._judge_server_root:
+            return
+        if action not in {"sleep", "wake_up"}:
+            return
+        params = {}
+        if level is not None:
+            params["level"] = str(level)
+        if tags:
+            params["tags"] = ",".join(tags)
+        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+        url = f"{self._judge_server_root}/{action}{query}"
+        try:
+            req = urllib.request.Request(url, method="POST")
+            with urllib.request.urlopen(req, timeout=self._judge_timeout) as resp:
+                _LOGGER.info("vLLM server %s -> %s", action, resp.status)
+        except Exception as exc:
+            _LOGGER.warning("vLLM server %s failed: %s", action, exc)
+
+    def _is_sleeping(self) -> bool | None:
+        if not self._judge_server_root:
+            return None
+        url = f"{self._judge_server_root}/is_sleeping"
+        try:
+            with urllib.request.urlopen(url, timeout=self._judge_timeout) as resp:
+                data = resp.read().decode("utf-8")
+            payload = json.loads(data)
+            if isinstance(payload, dict):
+                value = payload.get("sleeping")
+                if isinstance(value, bool):
+                    return value
+            if isinstance(payload, bool):
+                return payload
+        except Exception as exc:
+            _LOGGER.warning("vLLM server is_sleeping failed: %s", exc)
+        return None
+
+    def _wait_sleep_state(self, expect_sleeping: bool, timeout: float = 30.0) -> None:
+        if not self._judge_server_root:
+            return
+        start = time.time()
+        last = None
+        while True:
+            last = self._is_sleeping()
+            if last is None:
+                break
+            if last == expect_sleeping:
+                break
+            if time.time() - start > timeout:
+                _LOGGER.warning(
+                    "Timed out waiting for vLLM sleep state=%s (last=%s)",
+                    expect_sleeping,
+                    last,
+                )
+                break
+            time.sleep(0.2)
 
     def _wake_llm(self) -> None:
-        if not self._judge_enable_sleep or self._llm is None:
+        if not self._judge_enable_sleep:
             return
-        if "tags" in inspect.signature(self._llm.wake_up).parameters:
-            self._llm.wake_up(tags=self._judge_wake_tags)
-        else:
-            self._llm.wake_up()
-        self._debug(f"wake_up tags={self._judge_wake_tags}")
+        self._post_sleep_wake("wake_up")
+        self._wait_sleep_state(expect_sleeping=False)
+        self._debug("wake_up")
 
     def _sleep_llm(self) -> None:
-        if not self._judge_enable_sleep or self._llm is None:
+        if not self._judge_enable_sleep:
             return
         _LOGGER.info("vLLM judge sleep(level=%s)", self._judge_sleep_level)
-        self._llm.sleep(level=self._judge_sleep_level)
+        self._post_sleep_wake("sleep", level=self._judge_sleep_level)
+        self._wait_sleep_state(expect_sleeping=True)
         self._debug(f"sleep level={self._judge_sleep_level}")
 
     def _format_messages(self, messages: list[dict[str, Any]]) -> str:
@@ -244,7 +263,8 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         if isinstance(prompt_data, dict) and "messages" in prompt_data:
             prompt_data = prompt_data["messages"]
         if isinstance(prompt_data, (list, tuple)) and prompt_data and isinstance(prompt_data[0], dict):
-            return self._format_messages(list(prompt_data))
+            filtered = [msg for msg in prompt_data if str(msg.get("role", "")).strip().lower() != "system"]
+            return self._format_messages(filtered)
         return fallback_prompt
 
     def _build_judge_prompt(self, conversation: str, output: str, label: str) -> str:
@@ -292,29 +312,67 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             return (raw_score - 5.5) / 4.5
         return (raw_score - 1.0) / 9.0
 
-    def _judge_batch(self, prompts: list[str]) -> tuple[list[float], list[float], list[str]]:
-        self._ensure_llm()
-        _LOGGER.info("LLM judge generating for %d prompts", len(prompts))
+    async def _judge_one(self, prompt: str, semaphore: asyncio.Semaphore) -> tuple[float, float, str]:
+        async with semaphore:
+            if self._async_client is not None:
+                response = await self._async_client.chat.completions.create(
+                    model=self._judge_model_name,
+                    messages=[{"role": "user", "content": prompt}],
+                    extra_body=self._extra_body if self._extra_body else None,
+                    **self._sampling_params,
+                )
+            else:
+                response = await asyncio.to_thread(
+                    self._client.chat.completions.create,
+                    model=self._judge_model_name,
+                    messages=[{"role": "user", "content": prompt}],
+                    extra_body=self._extra_body if self._extra_body else None,
+                    **self._sampling_params,
+                )
+        text = response.choices[0].message.content or ""
+        raw_score = self._extract_score(text)
+        scaled_score = self._scale_score(raw_score)
+        self._debug(f"parsed score raw={raw_score} scaled={scaled_score}")
+        return scaled_score, (raw_score if raw_score is not None else 0.0), text
+
+    async def _judge_batch_async(self, prompts: list[str]) -> tuple[list[float], list[float], list[str]]:
+        self._ensure_client()
+        _LOGGER.info("LLM judge generating for %d prompts via OpenAI API", len(prompts))
         self._debug(f"generate start batch={len(prompts)}")
         self._wake_llm()
-        outputs = self._llm.generate(prompts, self._sampling_params)
-        self._sleep_llm()
+
+        max_concurrent = int(self.llm_judge_kwargs.get("max_concurrent_requests", 8))
+        if max_concurrent <= 0:
+            max_concurrent = 1
+        semaphore = asyncio.Semaphore(max_concurrent)
+
+        try:
+            results = await asyncio.gather(*(self._judge_one(prompt, semaphore) for prompt in prompts))
+        finally:
+            self._sleep_llm()
         _LOGGER.info("LLM judge generation complete")
         self._debug("generate done")
+        scaled_scores, raw_scores, texts = zip(*results) if results else ([], [], [])
+        return list(scaled_scores), list(raw_scores), list(texts)
 
-        scaled_scores = []
-        raw_scores = []
-        texts = []
-        for output in outputs:
-            text = ""
-            if output.outputs:
-                text = output.outputs[0].text or ""
-            texts.append(text)
-            raw_score = self._extract_score(text)
-            raw_scores.append(raw_score if raw_score is not None else 0.0)
-            scaled_scores.append(self._scale_score(raw_score))
-            self._debug(f"parsed score raw={raw_score} scaled={scaled_scores[-1]}")
-        return scaled_scores, raw_scores, texts
+    def _judge_batch(self, prompts: list[str]) -> tuple[list[float], list[float], list[str]]:
+        # Use thread-compatible async loop management instead of asyncio.run()
+        start = time.perf_counter()
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            return loop.run_until_complete(self._judge_batch_async(prompts))
+        finally:
+            elapsed = time.perf_counter() - start
+            avg = (elapsed / len(prompts)) if prompts else 0.0
+            _LOGGER.info(
+                "LLM judge batch complete total_s=%.3f avg_s=%.3f prompts=%d",
+                elapsed,
+                avg,
+                len(prompts),
+            )
+            self._debug(f"judge batch total_s={elapsed:.3f} avg_s={avg:.3f} prompts={len(prompts)}")
+            loop.close()
 
     def _maybe_save_debug(self, payload: dict[str, Any]) -> None:
         if not self._debug_enabled or self._debug_file_path is None:
@@ -377,10 +435,6 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
                     reward_type = reward_type.strip().lower()
 
             if reward_type in _LLM_JUDGE_REWARD_TYPES:
-                if not self._judge_model_path:
-                    raise ValueError(
-                        f"reward_type={reward_type} requires llm_judge_kwargs.model_path (or model) to be set."
-                    )
                 _LOGGER.info("Routing to LLM judge reward_type=%s data_source=%s", reward_type, data_source)
                 self._debug(f"route to llm_judge reward_type={reward_type} data_source={data_source}")
                 conversation = self._get_conversation_text(data_item, prompt_str)
