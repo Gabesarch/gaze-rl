@@ -105,11 +105,42 @@ def _extract_boxed_contents(text: str) -> list[str]:
             cursor += 1
         if depth == 0:
             content = text[content_start : cursor - 1].strip()
+            content = _strip_tex_text_wrapper(content)
             contents.append(content)
             idx = cursor
         else:
             break
     return contents
+
+
+def _strip_tex_text_wrapper(text: str) -> str:
+    if not text:
+        return text
+    stripped = text.lstrip()
+    if not stripped.startswith(r"\text"):
+        return text
+    idx = len(r"\text")
+    while idx < len(stripped) and stripped[idx].isspace():
+        idx += 1
+    if idx >= len(stripped) or stripped[idx] != "{":
+        return text
+    idx += 1
+    depth = 1
+    content_start = idx
+    while idx < len(stripped) and depth > 0:
+        ch = stripped[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+        idx += 1
+    if depth != 0:
+        return text
+    content = stripped[content_start : idx - 1].strip()
+    trailing = stripped[idx:].strip()
+    if trailing:
+        return text
+    return content
 
 
 def _extract_tolerance(extra_info: Any) -> float | None:
@@ -732,6 +763,10 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
     if not reward_type:
         print(f"[acc_reward] Missing or invalid reward_type in extra_info: {extra_info!r}")
     if reward_type in _BOXED_REWARD_TYPES:
+        boxed_values = _extract_boxed_contents(stripped_predicted)
+        if boxed_values and boxed_values[-1]:
+            stripped_predicted = boxed_values[-1].strip()
+    elif reward_type in {"grounding", "clicking"}:
         boxed_values = _extract_boxed_contents(stripped_predicted)
         if boxed_values and boxed_values[-1]:
             stripped_predicted = boxed_values[-1].strip()
