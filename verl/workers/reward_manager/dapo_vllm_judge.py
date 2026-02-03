@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -29,6 +30,7 @@ import torch
 
 from verl import DataProto
 from verl.utils.reward_score import default_compute_score
+from verl.utils.reward_score.math_verify_reward_type import _extract_answer
 from verl.workers.reward_manager import register
 from verl.workers.reward_manager.abstract import AbstractRewardManager
 
@@ -50,6 +52,8 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         max_resp_len=None,
         overlong_buffer_cfg=None,
         llm_judge_kwargs: dict | None = None,
+        format_score: float | None = None,
+        instruction_following_reward_weight: float | None = None,
     ) -> None:
         self.tokenizer = tokenizer
         self.num_examine = num_examine
@@ -116,6 +120,32 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         self._debug_saved = 0
         self._debug_every = int(self.llm_judge_kwargs.get("debug_every", 1))
         self._debug_file_path = None
+        if format_score is None:
+            raise ValueError("format_score must be provided via reward_model.reward_kwargs.format_score")
+        try:
+            self._format_score = float(format_score)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid format_score={format_score!r}; must be a float.") from exc
+        if not 0.0 <= self._format_score <= 1.0:
+            raise ValueError(f"format_score must be in [0, 1], got {self._format_score}")
+        self._format_score_checked = False
+        if instruction_following_reward_weight is None:
+            raise ValueError(
+                "instruction_following_reward_weight must be provided via "
+                "reward_model.reward_kwargs.instruction_following_reward_weight"
+            )
+        try:
+            self._instruction_following_reward_weight = float(instruction_following_reward_weight)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "Invalid instruction_following_reward_weight="
+                f"{instruction_following_reward_weight!r}; must be a float."
+            ) from exc
+        if not 0.0 <= self._instruction_following_reward_weight <= 1.0:
+            raise ValueError(
+                "instruction_following_reward_weight must be in [0, 1], got "
+                f"{self._instruction_following_reward_weight}"
+            )
         if self._debug_enabled:
             os.makedirs(self._debug_output_dir, exist_ok=True)
             timestamp = time.strftime("%Y%m%d_%H%M%S")
@@ -401,6 +431,12 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         reward_extra_info = defaultdict(list)
         already_print_data_sources = {}
 
+        batch_size = len(data)
+        reward_extra_info["llm_judge_score"] = [None] * batch_size
+        reward_extra_info["llm_judge_reward"] = [None] * batch_size
+        if self._judge_log_outputs:
+            reward_extra_info["llm_judge_output"] = [None] * batch_size
+
         llm_indices = []
         llm_prompts = []
         llm_meta = []
@@ -434,13 +470,50 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
                 if isinstance(reward_type, str):
                     reward_type = reward_type.strip().lower()
 
+            _LOGGER.debug("Using compute_score for data_source=%s", data_source)
+            result = self.compute_score(
+                data_source=data_source,
+                solution_str=response_str,
+                ground_truth=ground_truth,
+                extra_info=extra_info,
+            )
+
+            score = None
+            accuracy = None
+            format_reward = None
+            if isinstance(result, dict):
+                score = result.get("score")
+                accuracy = result.get("accuracy")
+                format_reward = result.get("format")
+                if score is None and isinstance(accuracy, (int, float)):
+                    score = accuracy
+                if not self._format_score_checked:
+                    if all(isinstance(value, (int, float)) for value in (accuracy, format_reward, score)):
+                        denom = format_reward - accuracy
+                        if abs(denom) > 1e-8:
+                            inferred = (score - accuracy) / denom
+                            if not math.isfinite(inferred) or abs(inferred - self._format_score) > 1e-3:
+                                raise ValueError(
+                                    "format_score mismatch: compute_score appears to use "
+                                    f"{inferred:.6f} but reward_model.reward_kwargs.format_score="
+                                    f"{self._format_score:.6f}"
+                                )
+                    self._format_score_checked = True
+                for key, value in result.items():
+                    reward_extra_info[key].append(value)
+            else:
+                score = result
+                accuracy = result
+                reward_extra_info["acc"].append(score)
+
             if reward_type in _LLM_JUDGE_REWARD_TYPES:
                 _LOGGER.info("Routing to LLM judge reward_type=%s data_source=%s", reward_type, data_source)
                 self._debug(f"route to llm_judge reward_type={reward_type} data_source={data_source}")
                 conversation = self._get_conversation_text(data_item, prompt_str)
+                parsed_answer = _extract_answer(response_str)
                 judge_prompt = self._build_judge_prompt(
                     conversation=conversation,
-                    output=response_str,
+                    output=parsed_answer,
                     label=ground_truth,
                 )
                 self._maybe_save_debug(
@@ -452,7 +525,10 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
                         "prompt": judge_prompt,
                         "conversation": conversation,
                         "response": response_str,
+                        "parsed_answer": parsed_answer,
                         "ground_truth": ground_truth,
+                        "format_score": self._format_score,
+                        "instruction_following_reward_weight": self._instruction_following_reward_weight,
                     }
                 )
                 llm_indices.append(i)
@@ -461,28 +537,19 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
                     {
                         "prompt_str": prompt_str,
                         "response_str": response_str,
+                        "parsed_answer": parsed_answer,
                         "ground_truth": ground_truth,
                         "data_source": data_source,
+                        "reward_type": reward_type,
                         "valid_response_length": int(valid_response_length),
+                        "base_accuracy": accuracy,
+                        "base_score": score,
+                        "base_format": format_reward,
+                        "format_score": self._format_score,
+                        "instruction_following_reward_weight": self._instruction_following_reward_weight,
                     }
                 )
                 continue
-
-            _LOGGER.debug("Using default compute_score for data_source=%s", data_source)
-            result = self.compute_score(
-                data_source=data_source,
-                solution_str=response_str,
-                ground_truth=ground_truth,
-                extra_info=extra_info,
-            )
-
-            if isinstance(result, dict):
-                score = result["score"]
-                for key, value in result.items():
-                    reward_extra_info[key].append(value)
-            else:
-                score = result
-                reward_extra_info["acc"].append(score)
 
             reward = score
             if self.overlong_buffer_cfg and self.overlong_buffer_cfg.enable:
@@ -521,7 +588,27 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             for idx, scaled_score, raw_score, output_text, meta in zip(
                 llm_indices, scaled_scores, raw_scores, outputs, llm_meta
             ):
-                reward = scaled_score
+                base_accuracy = meta.get("base_accuracy")
+                if not isinstance(base_accuracy, (int, float)):
+                    base_accuracy = 0.0
+
+                format_reward = meta.get("base_format")
+                format_weight = self._format_score
+
+                reward_type = meta.get("reward_type")
+                inst_weight = 0.0
+                if reward_type == "llm_judge":
+                    combined_accuracy = scaled_score
+                else:
+                    inst_weight = self._instruction_following_reward_weight
+                    combined_accuracy = inst_weight * base_accuracy + (1.0 - inst_weight) * scaled_score
+
+                if not isinstance(format_reward, (int, float)):
+                    combined_score = combined_accuracy
+                else:
+                    combined_score = (1.0 - format_weight) * combined_accuracy + format_weight * format_reward
+
+                reward = combined_score
                 if self.overlong_buffer_cfg and self.overlong_buffer_cfg.enable:
                     overlong_buffer_len = self.overlong_buffer_cfg.len
                     expected_len = self.max_resp_len - overlong_buffer_len
@@ -538,22 +625,36 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
                         reward_extra_info["overlong"].append(overlong_reward < 0)
 
                 reward_tensor[idx, meta["valid_response_length"] - 1] = reward
-                reward_extra_info["llm_judge_score"].append(raw_score)
-                reward_extra_info["llm_judge_reward"].append(scaled_score)
+                if "accuracy" in reward_extra_info and idx < len(reward_extra_info["accuracy"]):
+                    reward_extra_info["accuracy"][idx] = combined_accuracy
+                if "score" in reward_extra_info and idx < len(reward_extra_info["score"]):
+                    reward_extra_info["score"][idx] = combined_score
+                if "acc" in reward_extra_info and idx < len(reward_extra_info["acc"]):
+                    reward_extra_info["acc"][idx] = combined_accuracy
+                reward_extra_info["llm_judge_score"][idx] = raw_score
+                reward_extra_info["llm_judge_reward"][idx] = scaled_score
                 self._maybe_save_debug(
                     {
                         "stage": "judge_output",
                         "data_source": meta["data_source"],
+                        "reward_type": reward_type,
                         "raw_score": raw_score,
                         "scaled_score": scaled_score,
+                        "format_score": format_weight,
+                        "base_accuracy": base_accuracy,
+                        "base_format": format_reward,
+                        "instruction_following_reward_weight": inst_weight,
+                        "combined_accuracy": combined_accuracy,
+                        "combined_score": combined_score,
                         "judge_output": output_text,
                         "prompt": meta["prompt_str"],
                         "response": meta["response_str"],
+                        "parsed_answer": meta["parsed_answer"],
                         "ground_truth": meta["ground_truth"],
                     }
                 )
                 if self._judge_log_outputs:
-                    reward_extra_info["llm_judge_output"].append(output_text)
+                    reward_extra_info["llm_judge_output"][idx] = output_text
 
                 data_source = meta["data_source"]
                 if data_source not in already_print_data_sources:

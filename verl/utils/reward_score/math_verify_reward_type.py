@@ -14,7 +14,7 @@ from math_verify.grader import sympy_numeric_eq as mv_sympy_numeric_eq
 from math_verify.parser import ExprExtractionConfig, LatexExtractionConfig, StringExtractionConfig
 from sympy import Basic
 from sympy.matrices import MatrixBase
-from verl.utils.reward_score import click_reward, grounding_reward
+from verl.utils.reward_score import click_reward, grounding_reward, instructions as instruction_lib
 from verl.utils.reward_score.text_normalization import normalize_text_for_match
 
 __all__ = [
@@ -286,6 +286,35 @@ def _load_web_action_payload(payload: Any) -> dict[str, Any]:
     return {}
 
 
+def _load_instruction_payload(payload: Any) -> dict[str, Any]:
+    if isinstance(payload, dict):
+        return payload
+    if not isinstance(payload, str):
+        return {}
+
+    payload = payload.strip()
+    parsers = (json.loads, ast.literal_eval)
+    for parser in parsers:
+        try:
+            parsed = parser(payload)
+        except Exception:
+            continue
+
+        if isinstance(parsed, str):
+            inner = parsed.strip()
+            if inner and inner != payload:
+                for inner_parser in parsers:
+                    try:
+                        parsed = inner_parser(inner)
+                        break
+                    except Exception:
+                        continue
+
+        if isinstance(parsed, dict):
+            return parsed
+    return {}
+
+
 def _web_action_values_match(gold_value: Any, pred_value: Any) -> bool:
     if isinstance(gold_value, (int, float)) and isinstance(pred_value, str):
         try:
@@ -479,6 +508,79 @@ def _list_string_match_reward(stripped_predicted: str, truth: str, **_: Any) -> 
     for truth_item in truth_items:
         if normalized_pred == _normalize_text_for_match(truth_item):
             return 1.0
+    return 0.0
+
+
+def _instruction_following_reward(
+    stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any  # noqa: ARG001
+) -> float:
+    payload = _load_instruction_payload(truth)
+    instructions_list = payload.get("instructions") if isinstance(payload, dict) else None
+    if not isinstance(instructions_list, (list, tuple)) or not instructions_list:
+        return 0.0
+
+    satisfied = 0
+    total = 0
+    for item in instructions_list:
+        total += 1
+        if not isinstance(item, dict):
+            continue
+        class_name = item.get("class")
+        if not isinstance(class_name, str) or not class_name:
+            continue
+        instruction_cls = getattr(instruction_lib, class_name, None)
+        if instruction_cls is None:
+            continue
+        try:
+            instruction = instruction_cls(class_name)
+        except Exception:
+            try:
+                instruction = instruction_cls()
+            except Exception:
+                continue
+
+        args = item.get("args")
+        if not isinstance(args, dict):
+            args = {}
+        cleaned_args = {key: value for key, value in args.items() if value is not None}
+        built = False
+        try:
+            instruction.build_description(**cleaned_args)
+            built = True
+        except TypeError:
+            try:
+                allowed_keys = instruction.get_instruction_args_keys()
+            except Exception:
+                allowed_keys = None
+            if allowed_keys:
+                filtered_args = {key: value for key, value in cleaned_args.items() if key in set(allowed_keys)}
+            else:
+                filtered_args = {}
+            try:
+                instruction.build_description(**filtered_args)
+                built = True
+            except Exception:
+                built = False
+        except Exception:
+            built = False
+
+        if not built:
+            continue
+
+        try:
+            if stripped_predicted.strip() and instruction.check_following(stripped_predicted):
+                satisfied += 1
+        except Exception:
+            continue
+
+    if total == 0:
+        return 0.0
+    return satisfied / total
+
+
+def _llm_judge_dummy_reward(
+    stripped_predicted: str, truth: str, *, extra_info: Any | None = None, **_: Any  # noqa: ARG001
+) -> float:
     return 0.0
 
 
@@ -689,6 +791,9 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
         "search": _string_match_reward,
         "grounding": _grounding_reward,
         "clicking": _clicking_reward,
+        "instruction_following_llm_judge": _instruction_following_reward,
+        "instruction_following": _instruction_following_reward,
+        "llm_judge": _llm_judge_dummy_reward,
     }
     handler = reward_handlers.get(reward_type)
     if not handler:

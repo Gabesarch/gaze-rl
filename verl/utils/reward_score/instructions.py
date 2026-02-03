@@ -463,7 +463,7 @@ class ConstrainedResponseChecker(Instruction):
           responses; otherwise False.
         """
         value = value.strip()
-        return any(constrained_response in value for constrained_response in self._constrained_responses)
+        return any(value == constrained_response for constrained_response in self._constrained_responses)
 
 
 class ConstrainedStartChecker(Instruction):
@@ -505,9 +505,7 @@ class ConstrainedStartChecker(Instruction):
           True if the response starts with the given phrase or keyword that is
           contained in `instruction_args`; otherwise, False.
         """
-        response_pattern = r"^\s*" + self._starter + r".*$"
-        response_with_constrained_start = re.search(response_pattern, value, flags=re.MULTILINE)
-        return bool(response_with_constrained_start)
+        return value.lstrip().startswith(self._starter)
 
 
 class HighlightSectionChecker(Instruction):
@@ -738,6 +736,8 @@ class PostscriptChecker(Instruction):
 class RephraseChecker(Instruction):
     """Checks the repharse."""
 
+    _CHANGE_PATTERN = r"\*[^*\n]+\*"
+
     def build_description(self, *, original_message):
         """Build the instruction description.
 
@@ -782,7 +782,7 @@ class RephraseChecker(Instruction):
         """
 
         if not self.is_change(value):
-            raise ValueError(f"value {value} does not contain changes in the form of *change me*.")
+            return False
 
         response_without_changes = self.strip_changes(value)
         reference_without_changes = self.strip_changes(self._reference_without_change)
@@ -791,11 +791,11 @@ class RephraseChecker(Instruction):
 
     def is_change(self, response):
         """Check if there is change in the response in the form of *change me*."""
-        return re.search(r"\*.*\*", response)
+        return bool(re.search(self._CHANGE_PATTERN, response))
 
     def strip_changes(self, response):
         """Strips off the changes."""
-        return re.sub(r"\*.*\*", "", response)
+        return re.sub(self._CHANGE_PATTERN, "", response)
 
 
 class KeywordChecker(Instruction):
@@ -1016,7 +1016,7 @@ class ParagraphFirstWordCheck(Instruction):
 
         self._nth_paragraph = nth_paragraph
         if self._nth_paragraph is None or self._nth_paragraph <= 0 or self._nth_paragraph > self._num_paragraphs:
-            self._nth_paragraph = random.randint(1, self._num_paragraphs + 1)
+            self._nth_paragraph = random.randint(1, self._num_paragraphs)
 
         self._first_word = first_word
         if self._first_word is None:
@@ -1637,31 +1637,33 @@ class RepeatPhraseChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response contains the expected number of phrases with the correct modifications."""
-        first_word = self._phrase.split()[0]
-        last_word = self._phrase.split()[-1]
-
-        len(self._phrase.split()) - 2
-
-        found_phrases = re.findall(rf"{first_word} .*? {last_word}", value)
-        if len(found_phrases) != self._small_n:
+        ref_words = self._phrase.split()
+        if not ref_words:
             return False
-        for phrase in found_phrases:
-            phrase = phrase.split()
-            ref_phrase = self._phrase.split()
-            differences = 0
-            if len(phrase) != len(ref_phrase):
+        first_word = ref_words[0]
+        last_word = ref_words[-1]
+        phrase_len = len(ref_words)
+
+        words = re.findall(r"\b\w+\b", value)
+        exact_count = 0
+        one_diff_count = 0
+        total_occurrences = 0
+
+        for i in range(len(words) - phrase_len + 1):
+            window = words[i : i + phrase_len]
+            if window[0] != first_word or window[-1] != last_word:
+                continue
+            total_occurrences += 1
+            if window == ref_words:
+                exact_count += 1
+                continue
+            differences = sum(1 for a, b in zip(window, ref_words) if a != b)
+            if differences == 1:
+                one_diff_count += 1
+            else:
                 return False
-            for i in range(len(phrase)):
-                try:
-                    if phrase[i] != ref_phrase[i]:
-                        differences += 1
-                        # Early exit if more than one difference found
-                        if differences > 1:
-                            return False
-                except IndexError:
-                    return False
-        if differences == 1:
-            return True
+
+        return total_occurrences == self._small_n and one_diff_count == 1 and exact_count == self._small_n - 1
 
 
 class CopyChecker(Instruction):
@@ -1764,12 +1766,17 @@ class SentenceHyphenChecker(Instruction):
 
     def check_following(self, value):
         """Checks if all sentences are connected using hyphens, with no spaces between them."""
-        sentences_gold = re.sub("-", " ", value)
-        sentences_gold = instructions_util.split_into_sentences(sentences_gold)
+        if "-" not in value:
+            return False
         sentences = value.split("-")
-        # Check if there are any spaces between sentences
-        for sentence, gold in zip(sentences, sentences_gold):
-            if sentence.strip() != sentence or sentence != gold:
+        if len(sentences) < 2:
+            return False
+        for sentence in sentences:
+            if not sentence:
+                return False
+            if sentence.strip() != sentence:
+                return False
+            if len(instructions_util.split_into_sentences(sentence)) != 1:
                 return False
         return True
 
@@ -1966,7 +1973,8 @@ class ExcludeWordHarderChecker(Instruction):
 
     def check_following(self, value):
         """Check if the response does not contain the expected keywords."""
-        return " " + self._keyword + " " not in value
+        pattern = r"\b" + re.escape(self._keyword) + r"\b"
+        return not re.search(pattern, value, flags=re.IGNORECASE)
 
 
 class ParagraphBasicChecker(Instruction):
@@ -2294,8 +2302,18 @@ class BiGramWrappingChecker(Instruction):
     def check_following(self, value):
         """Checks if every word bigram is enclosed within double angular brackets."""
         words = value.split()
-        for i in range(0, len(words) - 1, 2):
-            if i + 1 < len(words) and not (words[i].startswith("<<") and words[i + 1].endswith(">>")):
+        if len(words) == 0 or len(words) % 2 != 0:
+            return False
+        for i in range(0, len(words), 2):
+            first = words[i]
+            second = words[i + 1]
+            if not first.startswith("<<"):
+                return False
+            if first.endswith(">>"):
+                return False
+            if not second.endswith(">>"):
+                return False
+            if second.startswith("<<"):
                 return False
         return True
 
@@ -3326,15 +3344,4 @@ class CheckWhetherHasNoArabicNumberInResponse(Instruction):
         return []
 
     def check_following(self, value):
-        number_pattern = r"""
-            (?<![.\w])                            # Ensure no preceding . or word char
-            (?:                                   # Start of number pattern
-                \d{1,3}(?:,\d{3})+(?:\.\d+)?%?    |  # 1,000 or 1,000.00 or 1,000%
-                \d+\.\d+%?                        |  # decimals: 3.14, 0.5%
-                \d+%?                             |  # integers: 100, 100%
-                \d+(?:\.\d+)?(?:[eE][+-]?\d+)        # scientific: 5e-10, 5.09e-10
-            )
-            (?![.\w])                             # Ensure no trailing . or word char
-        """
-        numbers = re.findall(number_pattern, value, flags=re.IGNORECASE | re.VERBOSE)
-        return len(numbers) == 0
+        return re.search(r"\d", value) is None
