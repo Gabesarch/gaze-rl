@@ -16,6 +16,7 @@ from .registry import get_reward_manager_cls, register  # noqa: I001
 from .batch import BatchRewardManager
 from .collabllm import CollabLLMRewardManager
 from .dapo import DAPORewardManager
+from .dapo_vllm_judge import DAPOVLLMJudgeRewardManager
 from .naive import NaiveRewardManager
 from .prime import PrimeRewardManager
 
@@ -24,6 +25,7 @@ __all__ = [
     "BatchRewardManager",
     "CollabLLMRewardManager",
     "DAPORewardManager",
+    "DAPOVLLMJudgeRewardManager",
     "NaiveRewardManager",
     "PrimeRewardManager",
     "register",

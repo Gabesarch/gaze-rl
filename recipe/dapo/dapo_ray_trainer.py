@@ -354,13 +354,16 @@ class RayDAPOTrainer(RayPPOTrainer):
                     max_steps_duration=self.max_steps_duration,
                     redundant_time=self.config.trainer.esi_redundant_time,
                 )
+                esi_force_save = esi_close_to_expiration and not self._esi_force_saved
                 if self.config.trainer.save_freq > 0 and (
-                    is_last_step or self.global_steps % self.config.trainer.save_freq == 0 or esi_close_to_expiration
+                    is_last_step or self.global_steps % self.config.trainer.save_freq == 0 or esi_force_save
                 ):
-                    if esi_close_to_expiration:
+                    if esi_force_save:
                         print("Force saving checkpoint: ESI instance expiration approaching.")
                     with marked_timer("save_checkpoint", timing_raw, "green"):
                         self._save_checkpoint()
+                    if esi_force_save:
+                        self._esi_force_saved = True
 
                 with marked_timer("stop_profile", timing_raw):
                     next_step_profile = (
