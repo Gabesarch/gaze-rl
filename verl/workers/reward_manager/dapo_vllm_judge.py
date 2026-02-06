@@ -36,12 +36,14 @@ from verl.workers.reward_manager.abstract import AbstractRewardManager
 
 
 _LLM_JUDGE_REWARD_TYPES = {"llm_judge", "instruction_following_llm_judge"}
+_ONLINE_JUDGE_BACKENDS = {"openai", "openai_api", "openai_server", "vllm_server", "server"}
+_LOCAL_JUDGE_BACKENDS = {"vllm_engine", "vllm", "local_vllm", "engine"}
 _LOGGER = logging.getLogger(__name__)
 
 
 @register("dapo_vllm_judge")
 class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
-    """DAPO reward manager with optional vLLM online judge via OpenAI API."""
+    """DAPO reward manager with online or local vLLM-based LLM judge backends."""
 
     def __init__(
         self,
@@ -74,8 +76,34 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         self._client = None
         self._async_client = None
         self._sampling_params: dict[str, Any] | None = None
+        self._extra_body: dict[str, Any] = {}
+        self._vllm_engine = None
+        self._vllm_sampling_params = None
+        self._vllm_tokenizer = None
 
         self._judge_model_name = self.llm_judge_kwargs.get("model_name", "qwen_vllm")
+        self._judge_model_path = self.llm_judge_kwargs.get("model_path") or os.environ.get("VLLM_JUDGE_MODEL_PATH")
+        if self._judge_model_path is None:
+            # Backward compatibility: allow passing local model path in model_name.
+            if "/" in self._judge_model_name or os.path.exists(self._judge_model_name):
+                self._judge_model_path = self._judge_model_name
+
+        raw_backend = self.llm_judge_kwargs.get("backend")
+        if raw_backend is None and bool(self.llm_judge_kwargs.get("use_vllm_engine", False)):
+            raw_backend = "vllm_engine"
+        if raw_backend is None:
+            raw_backend = "openai_server"
+        self._judge_backend = str(raw_backend).strip().lower()
+        if self._judge_backend in _ONLINE_JUDGE_BACKENDS:
+            self._judge_backend = "openai_server"
+        elif self._judge_backend in _LOCAL_JUDGE_BACKENDS:
+            self._judge_backend = "vllm_engine"
+        else:
+            raise ValueError(
+                "Unsupported llm_judge_kwargs.backend="
+                f"{raw_backend!r}. Supported values: {sorted(_ONLINE_JUDGE_BACKENDS | _LOCAL_JUDGE_BACKENDS)}"
+            )
+
         self._judge_api_key = self.llm_judge_kwargs.get("api_key") or os.environ.get("VLLM_API_KEY", "qwen")
         self._judge_base_url = (
             self.llm_judge_kwargs.get("base_url")
@@ -108,7 +136,7 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
 
         self._judge_score_scale = self.llm_judge_kwargs.get("score_scale", "minus1_to_1")
         self._judge_sleep_level = int(self.llm_judge_kwargs.get("sleep_level", 1))
-        self._judge_enable_sleep = self.llm_judge_kwargs.get("enable_sleep_mode", True)
+        self._judge_enable_sleep = bool(self.llm_judge_kwargs.get("enable_sleep_mode", True))
         self._judge_wake_tags = self.llm_judge_kwargs.get("wake_tags", ["kv_cache", "weights"])
         self._judge_log_outputs = self.llm_judge_kwargs.get("log_outputs", True)
         self._debug_enabled = bool(self.llm_judge_kwargs.get("debug_enabled", True))
@@ -156,6 +184,18 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             _LOGGER.info("LLM judge debug enabled, writing to %s", self._debug_file_path)
             print(f"[llm_judge] debug enabled, writing to {self._debug_file_path}")
 
+        _LOGGER.info(
+            "Initialized LLM judge backend=%s model_name=%s model_path=%s base_url=%s",
+            self._judge_backend,
+            self._judge_model_name,
+            self._judge_model_path,
+            self._judge_base_url,
+        )
+        self._debug(
+            f"judge backend={self._judge_backend} model_name={self._judge_model_name} "
+            f"model_path={self._judge_model_path} base_url={self._judge_base_url}"
+        )
+
     def _debug(self, message: str) -> None:
         if not self._debug_enabled:
             return
@@ -163,6 +203,8 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         print(f"[llm_judge] {message}")
 
     def _ensure_client(self) -> None:
+        if self._judge_backend != "openai_server":
+            return
         if self._client is not None and self._async_client is not None:
             return
         try:
@@ -207,6 +249,166 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         if self._extra_body:
             _LOGGER.info("Initialized vLLM judge extra_body=%s", self._extra_body)
             self._debug(f"extra_body {self._extra_body}")
+
+    def _ensure_vllm_engine(self) -> None:
+        if self._judge_backend != "vllm_engine":
+            return
+        if self._vllm_engine is not None and self._vllm_sampling_params is not None and self._vllm_tokenizer is not None:
+            return
+
+        if not self._judge_model_path:
+            raise ValueError(
+                "llm_judge_kwargs.model_path (or VLLM_JUDGE_MODEL_PATH) must be set when backend=vllm_engine."
+            )
+
+        try:
+            from vllm import LLM, SamplingParams
+        except Exception as exc:
+            raise RuntimeError("vllm python package is required when llm_judge backend is vllm_engine.") from exc
+
+        tensor_parallel_size = int(
+            self.llm_judge_kwargs.get(
+                "tensor_parallel_size",
+                os.environ.get("VLLM_JUDGE_TENSOR_PARALLEL_SIZE", os.environ.get("VLLM_TENSOR_PARALLEL_SIZE", "1")),
+            )
+        )
+        dtype = self.llm_judge_kwargs.get("dtype", os.environ.get("VLLM_JUDGE_DTYPE", "bfloat16"))
+        max_model_len = self.llm_judge_kwargs.get("max_model_len")
+        max_num_seqs = self.llm_judge_kwargs.get("max_num_seqs")
+        gpu_memory_utilization = float(
+            self.llm_judge_kwargs.get(
+                "gpu_memory_utilization",
+                os.environ.get("VLLM_JUDGE_GPU_MEMORY_UTILIZATION", "0.9"),
+            )
+        )
+        trust_remote_code = bool(self.llm_judge_kwargs.get("trust_remote_code", False))
+
+        llm_kwargs = {
+            "model": self._judge_model_path,
+            "tensor_parallel_size": tensor_parallel_size,
+            "dtype": dtype,
+            "gpu_memory_utilization": gpu_memory_utilization,
+            "trust_remote_code": trust_remote_code,
+        }
+        if self._judge_enable_sleep:
+            llm_kwargs["enable_sleep_mode"] = True
+        if max_model_len is not None:
+            llm_kwargs["max_model_len"] = int(max_model_len)
+        if max_num_seqs is not None:
+            llm_kwargs["max_num_seqs"] = int(max_num_seqs)
+
+        _LOGGER.info("Initializing local vLLM judge engine kwargs=%s", llm_kwargs)
+        self._debug(f"init local vllm engine kwargs={llm_kwargs}")
+        self._vllm_engine = LLM(**llm_kwargs)
+        self._vllm_tokenizer = self._vllm_engine.get_tokenizer()
+
+        # Optionally override chat template (e.g., Qwen3 non-thinking template).
+        chat_template_path = self.llm_judge_kwargs.get("chat_template_path")
+        if not chat_template_path and isinstance(self._judge_model_path, str) and "qwen3" in self._judge_model_path.lower():
+            repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+            default_template = os.path.join(repo_root, "examples", "prompts", "qwen3_nonthinking.jinja")
+            if os.path.isfile(default_template):
+                chat_template_path = default_template
+        if chat_template_path:
+            if not os.path.isfile(chat_template_path):
+                raise FileNotFoundError(f"Chat template file not found: {chat_template_path}")
+            with open(chat_template_path, "r", encoding="utf-8") as handle:
+                chat_template = handle.read()
+            if hasattr(self._vllm_tokenizer, "chat_template"):
+                self._vllm_tokenizer.chat_template = chat_template
+            self._debug(f"set local vllm chat_template={chat_template_path}")
+
+        sampling_kwargs: dict[str, Any] = {
+            "temperature": float(self.llm_judge_kwargs.get("temperature", 0.0)),
+            "top_p": float(self.llm_judge_kwargs.get("top_p", 1.0)),
+            "max_tokens": int(self.llm_judge_kwargs.get("max_tokens", 2048)),
+            "presence_penalty": float(self.llm_judge_kwargs.get("presence_penalty", 0.0)),
+            "frequency_penalty": float(self.llm_judge_kwargs.get("frequency_penalty", 0.0)),
+        }
+        top_k = self.llm_judge_kwargs.get("top_k")
+        if top_k is not None:
+            sampling_kwargs["top_k"] = int(top_k)
+        min_p = self.llm_judge_kwargs.get("min_p")
+        if min_p is not None:
+            sampling_kwargs["min_p"] = float(min_p)
+        stop = self.llm_judge_kwargs.get("stop")
+        if stop:
+            sampling_kwargs["stop"] = stop
+        self._vllm_sampling_params = SamplingParams(**sampling_kwargs)
+        self._debug(f"local vllm sampling params {sampling_kwargs}")
+
+    def _build_local_chat_prompt(self, prompt: str) -> str:
+        if self._vllm_tokenizer is None:
+            raise RuntimeError("Local vLLM tokenizer is not initialized.")
+        system_prompt = self.llm_judge_kwargs.get("system_prompt")
+        messages = []
+        if system_prompt:
+            messages.append({"role": "system", "content": str(system_prompt)})
+        messages.append({"role": "user", "content": prompt})
+        return self._vllm_tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+
+    def _wake_local_llm(self) -> None:
+        if not self._judge_enable_sleep:
+            return
+        if self._vllm_engine is None:
+            return
+        try:
+            self._vllm_engine.wake_up()
+            _LOGGER.info("local vLLM engine wake_up")
+            self._debug("local vllm wake_up")
+        except Exception as exc:
+            _LOGGER.warning("local vLLM engine wake_up failed: %s", exc)
+
+    def _sleep_local_llm(self) -> None:
+        if not self._judge_enable_sleep:
+            return
+        if self._vllm_engine is None:
+            return
+        try:
+            self._vllm_engine.sleep(level=self._judge_sleep_level)
+            _LOGGER.info("local vLLM engine sleep(level=%s)", self._judge_sleep_level)
+            self._debug(f"local vllm sleep level={self._judge_sleep_level}")
+        except Exception as exc:
+            _LOGGER.warning("local vLLM engine sleep failed: %s", exc)
+
+    def _judge_batch_local(self, prompts: list[str]) -> tuple[list[float], list[float], list[str]]:
+        self._ensure_vllm_engine()
+        if not prompts:
+            return [], [], []
+        assert self._vllm_engine is not None
+        assert self._vllm_sampling_params is not None
+        chat_prompts = [self._build_local_chat_prompt(prompt) for prompt in prompts]
+        _LOGGER.info("LLM judge generating for %d prompts via local vLLM engine", len(prompts))
+        self._debug(f"local vllm generate start batch={len(prompts)}")
+        self._wake_llm()
+        try:
+            outputs = self._vllm_engine.generate(
+                chat_prompts,
+                sampling_params=self._vllm_sampling_params,
+                use_tqdm=False,
+            )
+        finally:
+            self._sleep_llm()
+        scaled_scores: list[float] = []
+        raw_scores: list[float] = []
+        texts: list[str] = []
+        for output in outputs:
+            text = ""
+            if output.outputs:
+                text = (output.outputs[0].text or "").strip()
+            raw = self._extract_score(text)
+            scaled = self._scale_score(raw)
+            scaled_scores.append(scaled)
+            raw_scores.append(raw if raw is not None else 0.0)
+            texts.append(text)
+            self._debug(f"parsed score raw={raw} scaled={scaled}")
+        _LOGGER.info("LLM judge local vLLM generation complete")
+        self._debug("local vllm generate done")
+        return scaled_scores, raw_scores, texts
 
     def _post_sleep_wake(self, action: str, level: int | None = None, tags: list[str] | None = None) -> None:
         if not self._judge_server_root:
@@ -268,12 +470,18 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
     def _wake_llm(self) -> None:
         if not self._judge_enable_sleep:
             return
+        if self._judge_backend == "vllm_engine":
+            self._wake_local_llm()
+            return
         self._post_sleep_wake("wake_up")
         self._wait_sleep_state(expect_sleeping=False)
         self._debug("wake_up")
 
     def _sleep_llm(self) -> None:
         if not self._judge_enable_sleep:
+            return
+        if self._judge_backend == "vllm_engine":
+            self._sleep_local_llm()
             return
         _LOGGER.info("vLLM judge sleep(level=%s)", self._judge_sleep_level)
         self._post_sleep_wake("sleep", level=self._judge_sleep_level)
@@ -366,6 +574,8 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         return scaled_score, (raw_score if raw_score is not None else 0.0), text
 
     async def _judge_batch_async(self, prompts: list[str]) -> tuple[list[float], list[float], list[str]]:
+        if self._judge_backend != "openai_server":
+            raise RuntimeError("_judge_batch_async only supports backend=openai_server.")
         self._ensure_client()
         _LOGGER.info("LLM judge generating for %d prompts via OpenAI API", len(prompts))
         self._debug(f"generate start batch={len(prompts)}")
@@ -386,6 +596,21 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         return list(scaled_scores), list(raw_scores), list(texts)
 
     def _judge_batch(self, prompts: list[str]) -> tuple[list[float], list[float], list[str]]:
+        if self._judge_backend == "vllm_engine":
+            start = time.perf_counter()
+            try:
+                return self._judge_batch_local(prompts)
+            finally:
+                elapsed = time.perf_counter() - start
+                avg = (elapsed / len(prompts)) if prompts else 0.0
+                _LOGGER.info(
+                    "LLM judge batch complete (local vllm) total_s=%.3f avg_s=%.3f prompts=%d",
+                    elapsed,
+                    avg,
+                    len(prompts),
+                )
+                self._debug(f"judge batch (local vllm) total_s={elapsed:.3f} avg_s={avg:.3f} prompts={len(prompts)}")
+
         # Use thread-compatible async loop management instead of asyncio.run()
         start = time.perf_counter()
         loop = asyncio.new_event_loop()
