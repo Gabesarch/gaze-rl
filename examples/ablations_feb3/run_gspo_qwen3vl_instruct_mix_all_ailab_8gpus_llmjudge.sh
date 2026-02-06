@@ -85,8 +85,8 @@ MODEL_PATH="$HF_HOME/Qwen/Qwen3-VL-8B-Instruct"
 
 # filter 400k v2, keep 100k, question & answer filtering
 TRAINER_EXPERIMENT_NAME="${ALGORITHM_TAG}_qwen3vl_8b_instruct_openendedinstructionfollowing_LLMJUDGE_${DATE_TIME}"
-TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/OPEN_ENDED_INSTRUCTION_FOLLOWING_100k/train_rl.verl.jsonl"
-VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/OPEN_ENDED_INSTRUCTION_FOLLOWING_100k/val_rl.verl.jsonl"
+TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3.verl.jsonl"
+VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 
 NORMALIZE_BBOX_TO_1000=true
 
@@ -273,10 +273,10 @@ CLIP_RATIO_C=10.0
 # CLIP_RATIO_LOW=0.2
 # CLIP_RATIO_HIGH=0.28 
 
-# MAX_PIXELS=$((3072 * 3072))
+MAX_PIXELS=$((3072 * 3072))
 
 # MAX_PIXELS=$((2500 * 2500))
-MAX_PIXELS=$((2944 * 2944))
+# MAX_PIXELS=$((2944 * 2944))
 
 # GSPO
 ADV_ESTIMATOR=grpo
@@ -320,8 +320,7 @@ CRITIC_WARMUP=0
 # Reward Model Parameters
 REWARD_USE_DYNAMIC_BSZ=True
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-# FORMAT_SCORE=0.2
-FORMAT_SCORE=0.4 # !!!!! CHANGED FOR OPEN ENDED REMOVE FOR MIX ALL
+FORMAT_SCORE=0.2
 
 # Trainer Parameters
 TRAINER_PROJECT_NAME='verl'
@@ -339,7 +338,7 @@ TRAINER_ESI_REDUNDANT_TIME=1500  # 25 min buffer before SLURM end time
 # TRAINER_TEST_FREQ=20
 # ACTOR_LR_WARMUP_STEPS=5
 
-TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
+TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 DEFAULT_LOCAL_DIR="${DEFAULT_LOCAL_DIR:-$SAVE_ROOT/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}}"
 JUDGE_DEBUG_OUTPUT_DIR="${JUDGE_DEBUG_OUTPUT_DIR:-$DEFAULT_LOCAL_DIR/llm_judge_debug}"

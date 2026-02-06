@@ -29,10 +29,10 @@ def process_image(
     if isinstance(image, str):
         if image_root is not None:
             image = os.path.join(image_root, image)
-        return Image.open(image)
+        image = {"image": Image.open(image)}
 
     if isinstance(image, Image.Image):
-        return image.convert("RGB")
+        image = {"image": image.convert("RGB")}
 
     if "bytes" in image:
         assert "image" not in image, "Cannot have both `bytes` and `image`"
