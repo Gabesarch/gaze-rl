@@ -1,0 +1,135 @@
+defaults:
+  - ppo_trainer
+  - _self_
+
+hydra:
+  searchpath:
+    - file://${oc.env:REPO_ROOT}/reason-vlm-rl/verl/trainer/config
+
+algorithm:
+  adv_estimator: grpo
+  use_kl_in_reward: false
+  kl_ctrl:
+    kl_coef: 0
+
+data:
+  shuffle: true
+  train_batch_size: 256
+  max_prompt_length: 12288
+  max_response_length: 16384
+  max_pixels: 9437184
+  filter_overlong_prompts: true
+  truncation: error
+  image_key: images
+  prompt_key: prompt
+  normalize_bbox_to_1000: true
+
+actor_rollout_ref:
+  model:
+    use_remove_padding: true
+    enable_gradient_checkpointing: true
+
+  actor:
+    optim:
+      lr: 1e-6
+      lr_warmup_steps: 40
+    ppo_mini_batch_size: 128
+    use_dynamic_bsz: true
+    ppo_max_token_len_per_gpu: 28672
+    loss_agg_mode: seq-mean-token-mean
+    policy_loss:
+      loss_mode: gspo
+    use_kl_loss: false
+    kl_loss_coef: 0.0
+    kl_loss_type: low_var_kl
+    clip_ratio_low: 0.0003
+    clip_ratio_high: 0.0004
+    clip_ratio_c: 10.0
+    entropy_coeff: 0
+    strategy: fsdp
+    freeze_vision_tower: false
+    dtype: float16
+    fsdp_config:
+      param_offload: false
+      optimizer_offload: false
+
+  rollout:
+    tensor_model_parallel_size: 1
+    disable_log_stats: false
+    dtype: float16
+    engine_kwargs:
+      vllm:
+        disable_mm_preprocessor_cache: true
+    gpu_memory_utilization: 0.7
+    enable_prefix_caching: true
+    max_num_batched_tokens: 8192
+    max_num_seqs: 1024
+    enable_chunked_prefill: false
+    enforce_eager: false
+    free_cache_engine: true
+    temperature: 1.0
+    top_p: 1.0
+    top_k: -1
+    n: 8
+    val_kwargs:
+      temperature: 0.7
+      top_p: 1.0
+      top_k: -1
+      do_sample: true
+      n: 1
+    log_prob_use_dynamic_bsz: true
+    log_prob_max_token_len_per_gpu: 28672
+
+  ref:
+    log_prob_use_dynamic_bsz: true
+    log_prob_max_token_len_per_gpu: 28672
+    fsdp_config:
+      param_offload: true
+
+reward_model:
+  reward_manager: dapo_vllm_judge
+  use_dynamic_bsz: true
+  forward_max_token_len_per_gpu: 28672
+  reward_kwargs:
+    llm_judge_kwargs:
+      max_tokens: 2048
+      temperature: 0.7
+      top_p: 0.8
+      top_k: 20
+      min_p: 0
+      score_scale: 0_to_1
+      enable_sleep_mode: true
+      sleep_level: 1
+      timeout: 120
+      max_concurrent_requests: 256
+      debug_enabled: false
+      debug_max_items: 9999999
+      debug_every: 1
+      log_outputs: true
+    overlong_buffer_cfg:
+      enable: true
+      len: 2048
+      penalty_factor: 1.0
+      log: false
+    max_resp_len: 16384
+    instruction_following_reward_weight: 0.5
+
+critic:
+  use_dynamic_bsz: true
+  ppo_max_token_len_per_gpu: 28672
+  forward_max_token_len_per_gpu: 28672
+  forward_micro_batch_size_per_gpu: 16
+
+trainer:
+  critic_warmup: 0
+  logger: ["console", "wandb"]
+  save_freq: 40
+  test_freq: 40
+  nnodes: 1
+  total_epochs: 20
+  total_training_steps: 400
+  log_val_generations: 16
+  esi_redundant_time: 1500
+
+custom_reward_function:
+  name: compute_score_from_data_source

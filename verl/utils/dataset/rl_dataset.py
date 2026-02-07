@@ -451,8 +451,8 @@ class RLHFDataset(Dataset):
         print(f"dataset len: {len(self.dataframe)}")
 
         self.dataframe = self.maybe_filter_out_long_prompts(self.dataframe)
-        if self.normalize_bbox_to_1000:
-            self.dataframe = self.maybe_filter_missing_image_size(self.dataframe)
+        # if self.normalize_bbox_to_1000:
+        #     self.dataframe = self.maybe_filter_missing_image_size(self.dataframe)
 
         print(f"after filtering, dataset len: {len(self.dataframe)}")
 
