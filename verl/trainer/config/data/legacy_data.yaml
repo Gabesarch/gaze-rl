@@ -22,6 +22,9 @@ system_prompt: "You are a helpful assistant."
 # The field used to select the reward function (if using different ones per example).
 reward_fn_key: data_source
 
+# Optional per-batch domain sampling weights (e.g. "chart_ocr:0.2,stem:0.2").
+per_batch_domain_weights: null
+
 # Maximum prompt length. All prompts will be left-padded to this length.
 # An error will be reported if the length is too long.
 # oc.select: default val for rollout.prompt_length
