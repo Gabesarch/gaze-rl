@@ -1,24 +1,14 @@
 #!/bin/bash
-#SBATCH --job-name=6domains_verl_grpo_qwen3vl_mix_all
+#SBATCH --job-name=6domains_bee_verl_grpo_mix_all
 #SBATCH --partition=pli-c
 #SBATCH --nodes=1
 #SBATCH --gres=gpu:8
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=968G
 #SBATCH --time=24:00:00
-#SBATCH --array=1-3%1
+#SBATCH --array=1-30%1
 #SBATCH --output=slurm/output/%x_%A_%a.log
 #SBATCH --error=slurm/error/%x_%A_%a.log
-
-##SBATCH --job-name=verl_grpo_qwen2_5
-##SBATCH --nodes=1
-##SBATCH --mem=1000G
-##SBATCH --cpus-per-task=32
-##SBATCH --gres=gpu:8
-##SBATCH --time=72:00:00
-##SBATCH --partition=ailab
-##SBATCH --output=slurm/output/output_%j.log
-##SBATCH --error=slurm/error/error_%j.log
 
 set -x
 set -o pipefail
@@ -30,14 +20,29 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# DATE_TIME="$(date +%Y%m%d_%H%M%S)"
+DATE_TIME="20260208_155518"
+
 NUM_GPUS=$SLURM_GPUS_ON_NODE # number of gpus on node
-TRAINER_EXPERIMENT_SUFFIX="molmo2_o_7b_instruct_mix_all_v3_6domains"
+TRAINER_EXPERIMENT_SUFFIX="bee_sft_8b_mix_all_v3_6domains"
 TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3.verl.jsonl"
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
-FILTER_OVERLONG_PROMPTS=False
+FILTER_OVERLONG_PROMPTS=True
+MAX_PIXELS=$((4096 * 4096))
+MAX_PROMPT_LENGTH=18432
+MAX_RESPONSE_LENGTH=18432
+MAX_TOKENS_DYNAMIC_BSZ=$(($MAX_PROMPT_LENGTH + $MAX_RESPONSE_LENGTH))
+ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
+TRAINER_TOTAL_EPOCHS=20
+ULYSSES_SEQUENCE_PARALLEL_SIZE=2 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
-
 
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/../../set_paths.sh"
@@ -47,14 +52,13 @@ cd "$REPO_ROOT/reason-vlm-rl"
 export REPO_ROOT
 export ROOT_PATH
 
-DATE_TIME="$(date +%Y%m%d_%H%M%S)"
 ALGORITHM_TAG="${ALGORITHM_TAG:-GSPO_fp16_math_verify}"
 TRAINER_EXPERIMENT_NAME="${TRAINER_EXPERIMENT_NAME:-${ALGORITHM_TAG}_${TRAINER_EXPERIMENT_SUFFIX}_${DATE_TIME}}"
 
 REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
 IMAGE_ROOT="$ROOT_PATH/reason_vlm_datasets"
 SYSTEM_PROMPT="$REPO_ROOT/reason-vlm-rl/examples/prompts/system_prompt_chatting.txt"
-MODEL_PATH="$HF_HOME/allenai/Molmo2-O-7B"
+MODEL_PATH="$HF_HOME/Open-Bee/Bee-8B-SFT"
 
 TRAINER_PROJECT_NAME="verl"
 DEFAULT_LOCAL_DIR="$ROOT_PATH/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}"
@@ -117,15 +121,14 @@ python3 -m verl.trainer.main_ppo \
   data.train_files="$TRAIN_FILES" \
   data.val_files="$VAL_FILES" \
   data.filter_overlong_prompts_workers="${SLURM_CPUS_ON_NODE:-64}" \
-  data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
   data.image_root="$IMAGE_ROOT" \
-  data.trust_remote_code=True \
   data.system_prompt="$SYSTEM_PROMPT" \
+  data.max_pixels=$MAX_PIXELS \
+  data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
   actor_rollout_ref.actor.dtype=$DTYPE \
   actor_rollout_ref.rollout.dtype=$DTYPE \
   actor_rollout_ref.model.path="$MODEL_PATH" \
   actor_rollout_ref.rollout.name="$ENGINE" \
-  actor_rollout_ref.model.trust_remote_code=True \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \
@@ -139,4 +142,17 @@ python3 -m verl.trainer.main_ppo \
   +reward_model.reward_kwargs.llm_judge_kwargs.model_name="$VLLM_JUDGE_MODEL_NAME" \
   +reward_model.reward_kwargs.llm_judge_kwargs.port="$VLLM_JUDGE_PORT" \
   +reward_model.reward_kwargs.llm_judge_kwargs.prompt_path="$JUDGE_PROMPT_PATH" \
-  +reward_model.reward_kwargs.llm_judge_kwargs.debug_output_dir="$JUDGE_DEBUG_OUTPUT_DIR"
+  +reward_model.reward_kwargs.llm_judge_kwargs.debug_output_dir="$JUDGE_DEBUG_OUTPUT_DIR" \
+  actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU \
+  actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
+  actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=$ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
+  critic.ppo_max_token_len_per_gpu=$CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU \
+  critic.forward_max_token_len_per_gpu=$CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU \
+  reward_model.forward_max_token_len_per_gpu=$REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU \
+  data.max_prompt_length=$MAX_PROMPT_LENGTH \
+  data.max_response_length=$MAX_RESPONSE_LENGTH \
+  trainer.total_training_steps=$TRAINER_TOTAL_STEPS \
+  trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
+  actor_rollout_ref.actor.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE \
+  actor_rollout_ref.ref.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE \
+  critic.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE
