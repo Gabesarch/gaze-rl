@@ -195,6 +195,14 @@ def patch_forward_with_backends(
 
         forward_with_torch_backend_function = forward_with_torch_backend
         forward_with_triton_backend_function = forward_with_triton_backend
+    elif model.config.model_type == "molmo2":
+        if getattr(model, "_verl_use_packed", False):
+            from verl.models.transformers.molmo2_bulk import forward_with_torch_backend, forward_with_triton_backend
+        else:
+            from verl.models.transformers.molmo2 import forward_with_torch_backend, forward_with_triton_backend
+
+        forward_with_torch_backend_function = forward_with_torch_backend
+        forward_with_triton_backend_function = forward_with_triton_backend
     else:
         from verl.models.transformers.dense_common import forward_with_torch_backend, forward_with_triton_backend
 
@@ -310,38 +318,7 @@ def apply_monkey_patch(
         if ulysses_sp_size > 1:
             patch_vlm_for_ulysses_input_slicing(Qwen2_5_VLTextModel)
             patch_vlm_for_ulysses_input_slicing(Qwen2VLTextModel)
-    elif model.config.model_type == "Bee":
-        # Bee model uses similar structure to Qwen2VL but simpler (no MRoPE)
-        from verl.models.transformers.bee import forward_with_normal_backend
-        
-        # Patch the model's forward function
-        model.__class__.forward = forward_with_normal_backend
-        print(f"Monkey patch {model.__class__.__name__} (Bee) model forward")
-
-        # Step 2: patch attention to support ulysses parallelism
-        if is_transformers_version_in_range(min_version="4.54.0"):
-            from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLAttention
-            from transformers.models.qwen2_vl.modeling_qwen2_vl import Qwen2VLAttention
-        elif is_transformers_version_in_range(min_version="4.53.0"):
-            raise RuntimeError("Transformers 4.53.* is bugged. Use transformers 4.54.0 or later.")
-        else:
-            from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import (
-                Qwen2_5_VLFlashAttention2 as Qwen2_5_VLAttention,
-            )
-            from transformers.models.qwen2_vl.modeling_qwen2_vl import Qwen2VLFlashAttention2 as Qwen2VLAttention
-
-        if use_remove_padding or ulysses_sp_size > 1:
-            from verl.models.transformers.qwen2_vl import qwen2_vl_attn_forward
-
-            Qwen2_5_VLAttention.forward = qwen2_vl_attn_forward
-            Qwen2VLAttention.forward = qwen2_vl_attn_forward
-            print(f"Monkey patch {model.__class__.__name__} attention layer")
-
-        # Step 3: patch input for multimodal sequence parallelism
-        if ulysses_sp_size > 1:
-            patch_vlm_for_ulysses_input_slicing(Qwen2_5_VLTextModel)
-            patch_vlm_for_ulysses_input_slicing(Qwen2VLTextModel)
-
+    
     elif model.config.model_type in ["qwen3_vl", "qwen3_vl_moe"]:
         # Step 1: patch model to support image-text mixed data
         from transformers.models.qwen3_vl.modeling_qwen3_vl import (
@@ -399,6 +376,58 @@ def apply_monkey_patch(
         # Step 3: patch input for multimodal sequence parallelism
         if ulysses_sp_size > 1:
             patch_vlm_for_ulysses_input_slicing(Glm4vTextModel)
+    
+    elif model.config.model_type == "Bee":
+        # Bee model uses similar structure to Qwen2VL but simpler (no MRoPE)
+        from verl.models.transformers.bee import forward_with_normal_backend
+        
+        # Patch the model's forward function
+        model.__class__.forward = forward_with_normal_backend
+        print(f"Monkey patch {model.__class__.__name__} (Bee) model forward")
+
+        # Step 2: patch attention to support ulysses parallelism
+        if is_transformers_version_in_range(min_version="4.54.0"):
+            from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLAttention
+            from transformers.models.qwen2_vl.modeling_qwen2_vl import Qwen2VLAttention
+        elif is_transformers_version_in_range(min_version="4.53.0"):
+            raise RuntimeError("Transformers 4.53.* is bugged. Use transformers 4.54.0 or later.")
+        else:
+            from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import (
+                Qwen2_5_VLFlashAttention2 as Qwen2_5_VLAttention,
+            )
+            from transformers.models.qwen2_vl.modeling_qwen2_vl import Qwen2VLFlashAttention2 as Qwen2VLAttention
+
+        if use_remove_padding or ulysses_sp_size > 1:
+            from verl.models.transformers.qwen2_vl import qwen2_vl_attn_forward
+
+            Qwen2_5_VLAttention.forward = qwen2_vl_attn_forward
+            Qwen2VLAttention.forward = qwen2_vl_attn_forward
+            print(f"Monkey patch {model.__class__.__name__} attention layer")
+
+        # Step 3: patch input for multimodal sequence parallelism
+        if ulysses_sp_size > 1:
+            patch_vlm_for_ulysses_input_slicing(Qwen2_5_VLTextModel)
+            patch_vlm_for_ulysses_input_slicing(Qwen2VLTextModel)
+    
+    elif model.config.model_type == "molmo2":
+        use_packed = use_remove_padding or ulysses_sp_size > 1
+        model._verl_use_packed = use_packed
+
+        if use_packed:
+            from verl.models.transformers.molmo2_bulk import forward_with_normal_backend, molmo2_attn_forward
+
+            model.__class__.forward = forward_with_normal_backend
+            if hasattr(module, "Molmo2Attention"):
+                module.Molmo2Attention.forward = molmo2_attn_forward
+                print(f"Monkey patch {model.__class__.__name__} (Molmo2) attention layer")
+            print(f"Monkey patch {model.__class__.__name__} (Molmo2) packed forward")
+        else:
+            from verl.models.transformers.molmo2 import forward_with_normal_backend
+
+            model.__class__.forward = forward_with_normal_backend
+            print(f"Monkey patch {model.__class__.__name__} (Molmo2) model forward")
+        # Ulysses SP input slicing would need the Molmo2TextModel class if needed
+        # For now, we rely on the standard flash attention handling
 
     elif model.config.model_type == "kimi_vl":
         if use_remove_padding or ulysses_sp_size > 1:
