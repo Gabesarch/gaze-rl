@@ -176,6 +176,9 @@ def _extract_reward_type(extra_info: Any) -> str | None:
         "search",
         "grounding",
         "clicking",
+        "instruction_following_llm_judge",
+        "instruction_following",
+        "llm_judge",
     }
     if reward_type in allowed:
         return reward_type
