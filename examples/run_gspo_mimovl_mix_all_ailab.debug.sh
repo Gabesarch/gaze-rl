@@ -1,11 +1,11 @@
 #!/bin/bash
 #SBATCH --job-name=verl_grpo_mimovl_mix_all
-#SBATCH --partition=ailab
 #SBATCH --nodes=1
-#SBATCH --gres=gpu:8
-#SBATCH --cpus-per-task=64
-#SBATCH --mem=1198G
-#SBATCH --time=22:00:00
+#SBATCH --gres=gpu:4
+#SBATCH --cpus-per-task=32
+#SBATCH --mem=900G
+#SBATCH --constraint=gpu80
+#SBATCH --time=1:00:00
 #SBATCH --output=slurm/output/%x_%A_%a.log
 #SBATCH --error=slurm/error/%x_%A_%a.log
 
@@ -43,7 +43,7 @@ ALGORITHM_TAG="GSPO_fp16_math_verify_debug"
 
 source "./set_paths.sh"
 cd "$REPO_ROOT/reason-vlm-rl"
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_strict.py"
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
@@ -157,9 +157,9 @@ TRAIN_BATCH_SIZE=32
 # TRAIN_BATCH_SIZE=1024 # off-policy 8
 # TRAIN_BATCH_SIZE=512 # off-policy 4
 # TRAIN_BATCH_SIZE=384 # off-policy 3
-MAX_PROMPT_LENGTH=$((18432/2))
+MAX_PROMPT_LENGTH=$((18432/4))
 # MAX_RESPONSE_LENGTH=14336
-MAX_RESPONSE_LENGTH=$((18432/2))
+MAX_RESPONSE_LENGTH=$((18432/4))
 # MAX_RESPONSE_LENGTH=$((1024 * 8))
 FILTER_OVERLONG_PROMPTS=True
 TRUNCATION='error'
@@ -168,7 +168,7 @@ PROMPT_KEY='prompt'
 
 # sets dynamic batch size based on total tokens
 # decrease this if you are getting OOM errors
-MAX_TOKENS_DYNAMIC_BSZ=$((36864/2))
+MAX_TOKENS_DYNAMIC_BSZ=$((36864/4))
 
 # write an assertion that MAX_TOKENS_DYNAMIC_BSZ must be atleast MAX_PROMPT_LENGTH+MAX_RESPONSE_LENGTH
 if [ $MAX_TOKENS_DYNAMIC_BSZ -lt $((MAX_PROMPT_LENGTH + MAX_RESPONSE_LENGTH)) ]; then
@@ -216,8 +216,8 @@ ACTOR_ENTROPY_COEFF=0
 USE_KL_IN_REWARD=False
 KL_COEF=0
 
-ACTOR_USE_FSDP_PARAM_OFFLOAD=False
-ACTOR_FSDP_CONFIG_PARAM_OFFLOAD=False
+ACTOR_USE_FSDP_PARAM_OFFLOAD=True
+ACTOR_FSDP_CONFIG_PARAM_OFFLOAD=True
 ACTOR_STRATEGY="fsdp"
 
 # freeze vision tower
@@ -251,7 +251,7 @@ ACTOR_ROLLOUT_ENABLE_CHUNKED_PREFILL=False
 ACTOR_ROLLOUT_ENFORCE_EAGER=False # True saves memory but is slower (slightly)
 ACTOR_ROLLOUT_FREE_CACHE_ENGINE=True
 ACTOR_ROLLOUT_N=8
-MAX_NUM_BATCHED_TOKENS=$((36864/2)) # max number of tokens in a batch
+MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ # max number of tokens in a batch
 # MAX_NUM_BATCHED_TOKENS=2048 # max number of tokens in a batch
 MAX_NUM_SEQS=1024 # max number of sequences for rollouts
 # MAX_NUM_SEQS=512 # max number of sequences for rollouts
@@ -269,7 +269,7 @@ ACTOR_REF_FSDP_CONFIG_PARAM_OFFLOAD=True
 CRITIC_USE_DYNAMIC_BSZ=True
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-CRITIC_FORWARD_MICRO_BATCH_SIZE_PER_GPU=16
+CRITIC_FORWARD_MICRO_BATCH_SIZE_PER_GPU=8
 CRITIC_WARMUP=0
 
 # Reward Model Parameters

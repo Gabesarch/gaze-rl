@@ -39,17 +39,17 @@ ENGINE=${1:-vllm}
 
 NORMALIZE_BBOX_TO_1000=false
 
-source "./set_paths_mimo.sh"
+source "./set_paths.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_strict.py"
 
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
 SYSTEM_PROMPT="./examples/prompts/qwen2_5vl_datagen.txt"
 
-ALGORITHM_TAG="GSPO_fp16_math_verify"
+ALGORITHM_TAG="GSPO_bf16_math_verify_strict"
 
 DATE_TIME=$(date +%Y%m%d_%H%M%S)
 
@@ -60,7 +60,7 @@ if [ "$MODE" == "chartocr-baseqwen3vl7b" ]; then
   # DATE_TIME="20251214_134727"
   # DATE_TIME="20251221_160815"
   # DATE_TIME="20251225_113126"
-  DATE_TIME="20260110_091531"
+  DATE_TIME="20260203_161531"
 
   MODEL_PATH="$HF_HOME/XiaomiMiMo/MiMo-VL-7B-SFT-2508"
 
@@ -187,8 +187,8 @@ OVERLONG_PENALTY_FACTOR=1.0
 
 TRAIN_PROMPT_BSZ=$TRAIN_BATCH_SIZE
 
-DTYPE="float16"
-# DTYPE="bfloat16"
+# DTYPE="float16"
+DTYPE="bfloat16"
 
 # ENABLE_FILTER_GROUPS=True
 # GEN_PROMPT_BSZ=$((TRAIN_PROMPT_BSZ * 2))

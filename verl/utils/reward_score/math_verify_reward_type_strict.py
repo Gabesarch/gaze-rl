@@ -560,6 +560,8 @@ def compute_score(
     ground_truth = str(ground_truth)
     accuracy = acc_reward(predict_str, ground_truth, use_boxed=use_boxed, extra_info=extra_info)
     formatting = format_reward(predict_str)
+
+    # Here is the strict m
     if formatting < 1.0:
         accuracy = 0.0
     score = (1.0 - format_score) * accuracy + format_score * formatting
