@@ -102,7 +102,8 @@ class DataParallelPPOActor(BasePPOActor):
         multi_modal_inputs = {}
         if "multi_modal_inputs" in micro_batch.keys():
             from verl.utils.model import extract_multi_modal_inputs
-
+            # (forward data) here we collect the multi_modal_inputs from the micro_batch
+            # to concatenate them together.
             multi_modal_inputs = extract_multi_modal_inputs(micro_batch["multi_modal_inputs"])
 
         # with torch.autocast(device_type=self.device_name, dtype=torch.bfloat16):
@@ -124,6 +125,7 @@ class DataParallelPPOActor(BasePPOActor):
                 input_ids_rmpad = input_ids_rmpad.transpose(0, 1)  # (1, total_nnz)
 
                 # unpad the position_ids to align the rotary
+                # here we prepare the packed position_ids for the model.
                 if position_ids.dim() == 3:
                     position_ids_rmpad = (
                         index_first_axis(rearrange(position_ids, "c b s ... -> (b s) c ..."), indices)
@@ -177,6 +179,8 @@ class DataParallelPPOActor(BasePPOActor):
                     extra_args["temperature"] = temperature
                     extra_args["return_dict"] = True
 
+                # (forward data) here we get use cache == false
+                # (forward data) here we set attn mask to None
                 output = self.actor_module(
                     input_ids=input_ids_rmpad,
                     attention_mask=None,

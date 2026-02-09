@@ -194,6 +194,8 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 
 ```bash
 
+# important! check you vllm version before using bee >= 0.11.1
+
 conda create -n reason-vlm-base python=3.10 -y
 conda activate reason-vlm-base
 module load cudatoolkit/12.8 # ensure nvcc -> 12.8
@@ -201,10 +203,13 @@ pip install torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https
 pip install vllm==0.12.0
 cd reason-vlm-rl
 pip install -e "."
-pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify
+pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify nltk langdetect
 MAX_JOBS=64 python -m pip -v install flash-attn --no-build-isolation --no-cache-dir
 pip uninstall uvloop
 # or from wheel which exists for such setting. but with MAX_JOBS=64, I think is pretty fast 
 
 git checkout feature/base
 ```
+when get
+> (WorkerDict pid=197964) Only support config type of {'deepseek_v3', 'gemma3_text', 'qwen3_vl_moe', 'qwen2_moe', 'seed_oss', 'qwen2_5_vl', 'qwen3_vl', 'qwen3', 'llama', 'minicpmv', 'qwen2', 'qwen3_moe', 'minicpmo', 'mistral', 'apertus', 'glm4v', 'qwen2_vl'}, but got Bee. MFU will always be zero.
+it means verl dont have the data to compute the FLOPs if the new base model.

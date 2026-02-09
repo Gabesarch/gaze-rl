@@ -376,37 +376,13 @@ def apply_monkey_patch(
             patch_vlm_for_ulysses_input_slicing(Glm4vTextModel)
     
     elif model.config.model_type == "Bee":
-        # Bee model uses similar structure to Qwen2VL but simpler (no MRoPE)
         from verl.models.transformers.bee import forward_with_normal_backend
         
+        # step 1.
         # Patch the model's forward function
         model.__class__.forward = forward_with_normal_backend
         print(f"Monkey patch {model.__class__.__name__} (Bee) model forward")
 
-        # Step 2: patch attention to support ulysses parallelism
-        if is_transformers_version_in_range(min_version="4.54.0"):
-            from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLAttention
-            from transformers.models.qwen2_vl.modeling_qwen2_vl import Qwen2VLAttention
-        elif is_transformers_version_in_range(min_version="4.53.0"):
-            raise RuntimeError("Transformers 4.53.* is bugged. Use transformers 4.54.0 or later.")
-        else:
-            from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import (
-                Qwen2_5_VLFlashAttention2 as Qwen2_5_VLAttention,
-            )
-            from transformers.models.qwen2_vl.modeling_qwen2_vl import Qwen2VLFlashAttention2 as Qwen2VLAttention
-
-        if use_remove_padding or ulysses_sp_size > 1:
-            from verl.models.transformers.qwen2_vl import qwen2_vl_attn_forward
-
-            Qwen2_5_VLAttention.forward = qwen2_vl_attn_forward
-            Qwen2VLAttention.forward = qwen2_vl_attn_forward
-            print(f"Monkey patch {model.__class__.__name__} attention layer")
-
-        # Step 3: patch input for multimodal sequence parallelism
-        if ulysses_sp_size > 1:
-            patch_vlm_for_ulysses_input_slicing(Qwen2_5_VLTextModel)
-            patch_vlm_for_ulysses_input_slicing(Qwen2VLTextModel)
-    
     elif model.config.model_type == "molmo2":
         if use_remove_padding:
             raise ValueError("Molmo2 does not support packed input")

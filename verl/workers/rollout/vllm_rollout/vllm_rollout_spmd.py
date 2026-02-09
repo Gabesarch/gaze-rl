@@ -103,6 +103,31 @@ def _pre_process_inputs(pad_token_id, prompt_token_ids: torch.Tensor) -> list[in
 if is_version_ge(pkg="vllm", minver="0.7.3"):
     VLLMHijack.hijack()
 
+# patch: for dev version compatibility
+def filter_unsupported_llm_kwargs(kwargs: dict) -> dict:
+    """
+    Filter out unsupported kwargs for LLM.__init__() based on the actual signature.
+    """
+    try:
+        from vllm import EngineArgs
+        # Get the signature of EngineArgs.__init__
+        sig = inspect.signature(EngineArgs.__init__)
+        valid_params = set(sig.parameters.keys())
+        valid_params.discard('self')  # Remove 'self' parameter
+        
+        # Filter kwargs to only include valid parameters
+        filtered_kwargs = {k: v for k, v in kwargs.items() if k in valid_params}
+        
+        # Log filtered out parameters
+        filtered_out = set(kwargs.keys()) - set(filtered_kwargs.keys())
+        if filtered_out:
+            logger.warning(
+                f"Filtered out unsupported LLM parameters: {filtered_out}"
+            )
+        return filtered_kwargs
+    except Exception as e:
+        logger.warning(f"Failed to filter LLM kwargs: {e}. Using original kwargs.")
+        return kwargs
 
 class vLLMRollout(BaseRollout):
     def __init__(
@@ -203,7 +228,8 @@ class vLLMRollout(BaseRollout):
             else:
                 logger.warning(f"cudagraph_capture_sizes must be a list, but got {cudagraph_capture_sizes}")
 
-        self.inference_engine = LLM(
+        # patch: Filter out unsupported parameters for this vLLM version
+        llm_kwargs =  dict(
             model=model_path,
             enable_sleep_mode=config.free_cache_engine,
             tensor_parallel_size=tensor_parallel_size,
@@ -226,6 +252,12 @@ class vLLMRollout(BaseRollout):
             **compilation_config,
             **self.lora_kwargs,
             **engine_kwargs,
+        )
+        
+        llm_kwargs = filter_unsupported_llm_kwargs(llm_kwargs)
+        
+        self.inference_engine = LLM(
+            **llm_kwargs,
         )
 
         kwargs = dict(

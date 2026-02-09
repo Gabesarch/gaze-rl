@@ -78,6 +78,7 @@ def molmo2_forward(
     # token_type_ids is already left-padded to max_prompt_length in rl_dataset.py
     # input_ids = [max_prompt_length + max_response_length]
     # We just need to right-pad token_type_ids to match input_ids length
+    # TODO: make this more elegent
     if token_type_ids is not None and input_ids is not None:
         target_len = input_ids.shape[1]
         

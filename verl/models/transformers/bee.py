@@ -22,6 +22,8 @@ from transformers.modeling_outputs import CausalLMOutputWithPast
 
 from verl.utils.device import get_device_id
 
+# from verl.models.hf.bee.modeling_bee import BeeModel, BeeForConditionalGeneration
+
 logger = logging.getLogger(__file__)
 logger.setLevel(os.getenv("VERL_LOGGING_LEVEL", "WARN"))
 
@@ -32,75 +34,92 @@ class BeeCausalLMOutputForPPO(CausalLMOutputWithPast):
     entropy: Optional[torch.FloatTensor] = None
 
 
-def _get_input_embeds(
-    model,
-    input_ids: torch.LongTensor,
-    attention_mask: Optional[torch.Tensor] = None,
-    pixel_values: Optional[torch.FloatTensor] = None,
-    image_sizes: Optional[torch.LongTensor] = None,
-):
-    """
-    Get input embeddings with image features for Bee model.
-    Similar to Qwen2VL but uses image_token_index instead of image_token_id.
-    """
-    inputs_embeds = model.get_input_embeddings()(input_ids)
+# def _get_input_embeds(
+#     model,
+#     input_ids: torch.LongTensor,
+#     attention_mask: Optional[torch.Tensor] = None,
+#     pixel_values: Optional[torch.FloatTensor] = None,
+#     image_sizes: Optional[torch.LongTensor] = None,
+# ):
+#     """
+#     Get input embeddings with image features for Bee model.
+#     """
+#     inputs_embeds = model.get_input_embeddings()(input_ids)
     
-    if pixel_values is not None:
-        # Get image features from the model (not model.model)
-        # Note: Bee's get_image_features returns a tuple of tensors (one per image)
-        image_features = model.get_image_features(
-            pixel_values=pixel_values,
-            image_sizes=image_sizes,
-        )
+#     if pixel_values is not None:
+#         # Get image features from the model (not model.model)
+#         # Note: Bee's get_image_features returns a tuple of tensors (one per image)
+#         image_features = model.get_image_features(
+#             pixel_values=pixel_values,
+#             image_sizes=image_sizes,
+#         )
         
-        # Bee uses image_token_index (151669) instead of image_token_id
-        image_token_id = model.config.image_token_index
+#         # Bee uses image_token_index (151669) instead of image_token_id
+#         image_token_id = model.config.image_token_index
         
-        # Count image tokens and features
-        # image_features is a tuple of tensors, concatenate them
-        if isinstance(image_features, (tuple, list)):
-            image_features = torch.cat(image_features, dim=0)
+#         # Count image tokens and features
+#         # image_features is a tuple of tensors, concatenate them
+#         if isinstance(image_features, (tuple, list)):
+#             image_features = torch.cat(image_features, dim=0)
         
-        n_image_tokens = (input_ids == image_token_id).sum().item()
-        n_image_features = image_features.shape[0]
+#         n_image_tokens = (input_ids == image_token_id).sum().item()
+#         n_image_features = image_features.shape[0]
         
-        if n_image_tokens != n_image_features:
-            raise ValueError(
-                f"Image features and image tokens do not match: tokens: {n_image_tokens}, features {n_image_features}"
-            )
+#         if n_image_tokens != n_image_features:
+#             raise ValueError(
+#                 f"Image features and image tokens do not match: tokens: {n_image_tokens}, features {n_image_features}"
+#             )
         
-        # Create mask and replace image tokens with image features (same as Qwen2VL)
-        mask = input_ids == image_token_id
-        mask_unsqueezed = mask.unsqueeze(-1)
-        mask_expanded = mask_unsqueezed.expand_as(inputs_embeds)
-        image_mask = mask_expanded.to(inputs_embeds.device)
+#         # Create mask and replace image tokens with image features (same as Qwen2VL)
+#         mask = input_ids == image_token_id
+#         mask_unsqueezed = mask.unsqueeze(-1)
+#         mask_expanded = mask_unsqueezed.expand_as(inputs_embeds)
+#         image_mask = mask_expanded.to(inputs_embeds.device)
         
-        image_features = image_features.to(inputs_embeds.device, inputs_embeds.dtype)
-        inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_features)
+#         image_features = image_features.to(inputs_embeds.device, inputs_embeds.dtype)
+#         inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_features)
     
-    if attention_mask is not None:
-        attention_mask = attention_mask.to(inputs_embeds.device)
+#     if attention_mask is not None:
+#         attention_mask = attention_mask.to(inputs_embeds.device)
     
-    return inputs_embeds, attention_mask
+#     return inputs_embeds, attention_mask
 
 
-def bee_base_forward(
-    self,
-    input_ids: torch.LongTensor,
-    attention_mask: Optional[torch.Tensor] = None,
-    labels: Optional[torch.LongTensor] = None,
-    pixel_values: Optional[torch.FloatTensor] = None,
-    image_sizes: Optional[torch.LongTensor] = None,
-    **kwargs,
-):
-    """Base forward for Bee model - handles embedding preparation."""
-    kwargs["inputs_embeds"], kwargs["attention_mask"] = _get_input_embeds(
-        self, input_ids, attention_mask, pixel_values, image_sizes
-    )
-    # Bee structure: self.model.language_model is the text model
-    return self.model.language_model(input_ids=None, **kwargs)
+# def bee_base_forward(
+#     self: "BeeModel",
+#     input_ids: torch.LongTensor,
+#     attention_mask: Optional[torch.Tensor] = None,
+#     labels: Optional[torch.LongTensor] = None,
+#     pixel_values: Optional[torch.FloatTensor] = None,
+#     image_sizes: Optional[torch.LongTensor] = None,
+#     **kwargs,
+# ):
+#     """
+#     hack the forward of BeeModel.
+#     generate input_embeds for language model
+#     let the model generate the attention mask, which is blocked & causal, enalbing packed mode
+#     Args:
+#         input_embeds: 
+#             when normal mode, (batch_size, seq_len, hidden_size)
+#             when packed mode, (1, total_nnz)
+#         attention_mask: 
+#             when normal mode, (batch_size, seq_len)
+#             when packed mode, (1, total_nnz)
+#         position_ids: (batch_size, seq_len, ?)
+#         pixel_values: ()
+#         image_sizes: ()
+#         **kwargs: additional arguments for the language model
+#     Returns:
+#         CausalLMOutputWithPast: output of the language model
+#     """
+#     # kwargs["inputs_embeds"], kwargs["attention_mask"] = _get_input_embeds(
+#     #     self, input_ids, attention_mask, pixel_values, image_sizes
+#     # )
+#     # Bee structure: self.model.language_model is the text model
+#     return self.language_model(input_ids=None, **kwargs)
 
 
+# TODO: add packed mode
 def bee_forward(
     self,
     input_ids: torch.LongTensor,
@@ -112,17 +131,13 @@ def bee_forward(
 ):
     """
     Forward pass for Bee model.
-    Simpler than Qwen2VL since Bee uses standard RoPE (no MRoPE/3D position ids).
     """
-    inputs_embeds, attention_mask = _get_input_embeds(
-        self, input_ids, attention_mask, pixel_values, image_sizes
-    )
-    
     return self.model(
-        input_ids=None,
+        input_ids=input_ids,
         attention_mask=attention_mask,
-        position_ids=position_ids,  # Standard 2D position_ids for Bee
-        inputs_embeds=inputs_embeds,
+        position_ids=position_ids,
+        pixel_values=pixel_values,
+        image_sizes=image_sizes,
         **kwargs,
     )
 
