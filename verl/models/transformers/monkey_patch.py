@@ -196,10 +196,8 @@ def patch_forward_with_backends(
         forward_with_torch_backend_function = forward_with_torch_backend
         forward_with_triton_backend_function = forward_with_triton_backend
     elif model.config.model_type == "molmo2":
-        if getattr(model, "_verl_use_packed", False):
-            from verl.models.transformers.molmo2_bulk import forward_with_torch_backend, forward_with_triton_backend
-        else:
-            from verl.models.transformers.molmo2 import forward_with_torch_backend, forward_with_triton_backend
+        
+        from verl.models.transformers.molmo2 import forward_with_torch_backend, forward_with_triton_backend
 
         forward_with_torch_backend_function = forward_with_torch_backend
         forward_with_triton_backend_function = forward_with_triton_backend
@@ -410,20 +408,10 @@ def apply_monkey_patch(
             patch_vlm_for_ulysses_input_slicing(Qwen2VLTextModel)
     
     elif model.config.model_type == "molmo2":
-        use_packed = use_remove_padding or ulysses_sp_size > 1
-        model._verl_use_packed = use_packed
-
-        if use_packed:
-            from verl.models.transformers.molmo2_bulk import forward_with_normal_backend, molmo2_attn_forward
-
-            model.__class__.forward = forward_with_normal_backend
-            if hasattr(module, "Molmo2Attention"):
-                module.Molmo2Attention.forward = molmo2_attn_forward
-                print(f"Monkey patch {model.__class__.__name__} (Molmo2) attention layer")
-            print(f"Monkey patch {model.__class__.__name__} (Molmo2) packed forward")
+        if use_remove_padding:
+            raise ValueError("Molmo2 does not support packed input")
         else:
             from verl.models.transformers.molmo2 import forward_with_normal_backend
-
             model.__class__.forward = forward_with_normal_backend
             print(f"Monkey patch {model.__class__.__name__} (Molmo2) model forward")
         # Ulysses SP input slicing would need the Molmo2TextModel class if needed
