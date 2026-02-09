@@ -25,9 +25,6 @@ Reference:
 
 import logging
 import os
-################################################
-DEBUG_VERL = os.getenv("DEBUG_VERL", "0") == "1"
-################################################
 from dataclasses import dataclass
 from typing import Optional, Union, List
 
