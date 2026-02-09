@@ -369,7 +369,12 @@ class DataParallelPPOActor(BasePPOActor):
         temperature = data.meta_info["temperature"]  # temperature must be in the data.meta_info to avoid silent error
         use_dynamic_bsz = data.meta_info["use_dynamic_bsz"]
         has_multi_modal_inputs = "multi_modal_inputs" in data.non_tensor_batch.keys()
-        select_keys = ["responses", "input_ids", "attention_mask", "position_ids", "token_type_ids"]
+        select_keys = ["responses", "input_ids", "attention_mask", "position_ids"]
+        if "token_type_ids" in data.batch.keys():
+            select_keys.append("token_type_ids")
+        else:
+            # print("[error in compute_log_prob] token_type_ids not found")
+            pass
         non_tensor_select_keys = ["multi_modal_inputs"] if has_multi_modal_inputs else []
 
         data = data.select(batch_keys=select_keys, non_tensor_batch_keys=non_tensor_select_keys)
@@ -420,15 +425,12 @@ class DataParallelPPOActor(BasePPOActor):
             "position_ids",
             "old_log_probs",
             "advantages",
-            "token_type_ids",
         ]
         if "token_type_ids" in data.batch.keys():
-            # print("token_type_ids successfully obtained in dp actor")
-            pass
+            select_keys.append("token_type_ids")
         else:
-            print("[error in dp actor] token_type_ids not found")
-        
-        # print(f"data.batch keys: {data.batch.keys()}")
+            pass
+            # print("[error in dp actor] token_type_ids not found")
 
         if self.config.use_kl_loss:
             select_keys.append("ref_log_prob")

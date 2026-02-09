@@ -969,7 +969,7 @@ class RLHFDataset(Dataset):
             left_pad=True,
             truncation=self.truncation,
         )
-        if token_type_ids is not None:
+        if "token_type_ids" in model_inputs:
             # token_type_ids shape: [1, seq_len]
             current_len = token_type_ids.shape[-1]
             target_len = self.max_prompt_length
@@ -989,9 +989,6 @@ class RLHFDataset(Dataset):
                 else:
                     raise ValueError(f"prompt longer than max_prompt_length\ntruncation {self.truncation} is not supported")
             row_dict["token_type_ids"] = token_type_ids[0]  # [1, seq_len]
-
-
-
 
         if self.processor is not None and "Qwen2VLImageProcessor" in self.processor.image_processor.__class__.__name__:
             # qwen-vl mrope
