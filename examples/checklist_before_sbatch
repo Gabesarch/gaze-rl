@@ -1,3 +1,5 @@
 1. trust remote code = True
 2. DTYPE="float16"
 3. debug code
+4. use remove padding = True
+5. correct reward function

@@ -44,7 +44,7 @@ source "./set_paths.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_strict.py"
 
 DATA_ROOT="$ROOT_PATH/reason_vlm_datasets"
 IMAGE_ROOT="$DATA_ROOT"
@@ -63,7 +63,7 @@ if [ "$MODE" == "chartocr-baseqwen3vl7b" ]; then
   # DATE_TIME="20251225_113126"
   DATE_TIME="20260110_091531"
 
-  MODEL_PATH="$HF_HOME/allenai/Molmo2-8B"
+  MODEL_PATH="$HF_HOME/allenai/Molmo2-O-7B"
   # MODEL_PATH="$HF_HOME/XiaomiMiMo/MiMo-VL-7B-SFT"
 
   # filter 400k v2, keep 100k, question & answer filtering

@@ -84,10 +84,13 @@ class TaskRunner:
         local_path = copy_to_local(config.actor_rollout_ref.model.path)
 
         # instantiate tokenizer
+        # [qunzhong] add trust_remote_code, otherwise the processor will not be able to be loaded
         from verl.utils import hf_processor, hf_tokenizer
 
-        tokenizer = hf_tokenizer(local_path)
-        processor = hf_processor(local_path, use_fast=True)  # used for multimodal LLM, could be none
+        trust_remote_code = config.data.get("trust_remote_code", False)
+
+        tokenizer = hf_tokenizer(local_path, trust_remote_code=trust_remote_code)
+        processor = hf_processor(local_path, use_fast=True, trust_remote_code=trust_remote_code)  # used for multimodal LLM, could be none
 
         from verl.single_controller.ray import RayWorkerGroup
 
