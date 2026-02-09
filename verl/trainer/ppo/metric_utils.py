@@ -436,15 +436,20 @@ def process_validation_metrics(
     for data_source, uid2var2vals in data_src2uid2var2vals.items():
         for uid, var2vals in uid2var2vals.items():
             for var_name, var_vals in var2vals.items():
-                if isinstance(var_vals[0], str):
+                valid_entries = [(idx, val) for idx, val in enumerate(var_vals) if val is not None]
+                if not valid_entries:
+                    continue
+
+                filtered_var_vals = [val for _, val in valid_entries]
+                if isinstance(filtered_var_vals[0], str):
                     continue
 
                 metric = {}
-                n_resps = len(var_vals)
-                metric[f"mean@{n_resps}"] = np.mean(var_vals)
+                n_resps = len(filtered_var_vals)
+                metric[f"mean@{n_resps}"] = np.mean(filtered_var_vals)
 
                 if n_resps > 1:
-                    metric[f"std@{n_resps}"] = np.std(var_vals)
+                    metric[f"std@{n_resps}"] = np.std(filtered_var_vals)
 
                     ns = []
                     n = 2
@@ -455,21 +460,24 @@ def process_validation_metrics(
 
                     for n in ns:
                         [(bon_mean, bon_std), (won_mean, won_std)] = bootstrap_metric(
-                            data=var_vals, subset_size=n, reduce_fns=[np.max, np.min], seed=seed
+                            data=filtered_var_vals, subset_size=n, reduce_fns=[np.max, np.min], seed=seed
                         )
                         metric[f"best@{n}/mean"], metric[f"best@{n}/std"] = bon_mean, bon_std
                         metric[f"worst@{n}/mean"], metric[f"worst@{n}/std"] = won_mean, won_std
                         if var2vals.get("pred", None) is not None:
                             vote_data = [
-                                {"val": val, "pred": pred} for val, pred in zip(var_vals, var2vals["pred"], strict=True)
+                                {"val": val, "pred": var2vals["pred"][idx]}
+                                for idx, val in valid_entries
+                                if var2vals["pred"][idx] is not None
                             ]
-                            [(maj_n_mean, maj_n_std)] = bootstrap_metric(
-                                data=vote_data,
-                                subset_size=n,
-                                reduce_fns=[partial(calc_maj_val, vote_key="pred", val_key="val")],
-                                seed=seed,
-                            )
-                            metric[f"maj@{n}/mean"], metric[f"maj@{n}/std"] = maj_n_mean, maj_n_std
+                            if len(vote_data) >= n:
+                                [(maj_n_mean, maj_n_std)] = bootstrap_metric(
+                                    data=vote_data,
+                                    subset_size=n,
+                                    reduce_fns=[partial(calc_maj_val, vote_key="pred", val_key="val")],
+                                    seed=seed,
+                                )
+                                metric[f"maj@{n}/mean"], metric[f"maj@{n}/std"] = maj_n_mean, maj_n_std
 
                 data_src2uid2var2metric[data_source][uid][var_name] = metric
 
@@ -485,6 +493,9 @@ def process_validation_metrics(
     for data_source, var2metric2uid_vals in data_src2var2metric2uid_vals.items():
         for var_name, metric2uid_vals in var2metric2uid_vals.items():
             for metric_name, uid_vals in metric2uid_vals.items():
-                data_src2var2metric2val[data_source][var_name][metric_name] = np.mean(uid_vals)
+                filtered_uid_vals = [val for val in uid_vals if val is not None]
+                if not filtered_uid_vals:
+                    continue
+                data_src2var2metric2val[data_source][var_name][metric_name] = np.mean(filtered_uid_vals)
 
     return data_src2var2metric2val
