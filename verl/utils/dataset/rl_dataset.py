@@ -926,6 +926,8 @@ class RLHFDataset(Dataset):
 
             input_ids = model_inputs.pop("input_ids")
             attention_mask = model_inputs.pop("attention_mask")
+            if "token_type_ids" in model_inputs:
+                token_type_ids = model_inputs.pop("token_type_ids")
 
             if "second_per_grid_ts" in model_inputs:
                 model_inputs.pop("second_per_grid_ts")
@@ -953,6 +955,11 @@ class RLHFDataset(Dataset):
             model_inputs = self.tokenizer(raw_prompt, return_tensors="pt", add_special_tokens=False)
             input_ids = model_inputs.pop("input_ids")
             attention_mask = model_inputs.pop("attention_mask")
+            if "token_type_ids" in model_inputs:
+                print("token_type_ids successfully obtained in rl_dataset")
+                token_type_ids = model_inputs.pop("token_type_ids")
+            else:
+                print("[error in rl_dataset] token_type_ids not found")
 
         input_ids, attention_mask = verl_F.postprocess_data(
             input_ids=input_ids,
@@ -962,6 +969,29 @@ class RLHFDataset(Dataset):
             left_pad=True,
             truncation=self.truncation,
         )
+        if token_type_ids is not None:
+            # token_type_ids shape: [1, seq_len]
+            current_len = token_type_ids.shape[-1]
+            target_len = self.max_prompt_length
+            if current_len < target_len:
+                # Left-pad with 0
+                padding_len = target_len - current_len
+                pad_tensor = torch.zeros((token_type_ids.shape[0], padding_len), dtype=token_type_ids.dtype)
+                token_type_ids = torch.cat([pad_tensor, token_type_ids], dim=-1)
+            elif current_len > target_len:
+                if self.truncation == "left":
+                    token_type_ids = token_type_ids[:, -target_len:]
+                elif self.truncation == "right":
+                    token_type_ids = token_type_ids[:, :target_len]
+                elif self.truncation == "middle":
+                    left_half = target_len // 2; right_half = target_len - left_half
+                    token_type_ids = torch.cat([token_type_ids[:, :left_half], token_type_ids[:, -right_half:]], dim=-1)
+                else:
+                    raise ValueError(f"prompt longer than max_prompt_length\ntruncation {self.truncation} is not supported")
+            row_dict["token_type_ids"] = token_type_ids[0]  # [1, seq_len]
+
+
+
 
         if self.processor is not None and "Qwen2VLImageProcessor" in self.processor.image_processor.__class__.__name__:
             # qwen-vl mrope

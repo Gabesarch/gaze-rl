@@ -104,6 +104,7 @@ class DataParallelPPOActor(BasePPOActor):
             from verl.utils.model import extract_multi_modal_inputs
             # (forward data) here we collect the multi_modal_inputs from the micro_batch
             # to concatenate them together.
+            # no token_type_ids in multi_modal_inputs because we hacked it
             multi_modal_inputs = extract_multi_modal_inputs(micro_batch["multi_modal_inputs"])
 
         # with torch.autocast(device_type=self.device_name, dtype=torch.bfloat16):
@@ -117,6 +118,20 @@ class DataParallelPPOActor(BasePPOActor):
             entropy = None
             if position_ids.dim() == 3:  # qwen2vl mrope
                 position_ids = position_ids.transpose(0, 1)  # (bsz, 4, seqlen) -> (4, bsz, seqlen)
+            if 'token_type_ids' in micro_batch:
+                token_type_ids = micro_batch["token_type_ids"]
+                # we first pad it to the same length as input_ids in right                    
+                # token_type_ids shape: [bsz, seq_len]
+                current_len = token_type_ids.shape[-1]
+                target_len = input_ids.shape[-1]
+                if current_len < target_len:
+                    # right pad with 0
+                    padding_len = target_len - current_len
+                    pad_tensor = torch.zeros((token_type_ids.shape[0], padding_len), dtype=token_type_ids.dtype, device=token_type_ids.device)
+                    token_type_ids = torch.cat([token_type_ids, pad_tensor], dim=-1)
+                elif current_len > target_len:
+                    raise ValueError(f"token_type_ids length {current_len} is greater than input_ids length {target_len}")
+
 
             if self.use_remove_padding:
                 input_ids_rmpad, indices, cu_seqlens, *_ = unpad_input(
@@ -125,10 +140,9 @@ class DataParallelPPOActor(BasePPOActor):
                 input_ids_rmpad = input_ids_rmpad.transpose(0, 1)  # (1, total_nnz)
                 if 'token_type_ids' in micro_batch:
                     token_type_ids_rmpad, indices, cu_seqlens, *_ = unpad_input(
-                        micro_batch["token_type_ids"].unsqueeze(-1), attention_mask
+                        token_type_ids.unsqueeze(-1), attention_mask
                     )  # token_type_ids_rmpad (total_nnz, ...)
                     token_type_ids_rmpad = token_type_ids_rmpad.transpose(0, 1)  # (1, total_nnz)
-
                 # unpad the position_ids to align the rotary
                 # here we prepare the packed position_ids for the model.
                 if position_ids.dim() == 3:
@@ -353,7 +367,7 @@ class DataParallelPPOActor(BasePPOActor):
         temperature = data.meta_info["temperature"]  # temperature must be in the data.meta_info to avoid silent error
         use_dynamic_bsz = data.meta_info["use_dynamic_bsz"]
         has_multi_modal_inputs = "multi_modal_inputs" in data.non_tensor_batch.keys()
-        select_keys = ["responses", "input_ids", "attention_mask", "position_ids"]
+        select_keys = ["responses", "input_ids", "attention_mask", "position_ids", "token_type_ids"]
         non_tensor_select_keys = ["multi_modal_inputs"] if has_multi_modal_inputs else []
 
         data = data.select(batch_keys=select_keys, non_tensor_batch_keys=non_tensor_select_keys)
@@ -404,7 +418,16 @@ class DataParallelPPOActor(BasePPOActor):
             "position_ids",
             "old_log_probs",
             "advantages",
+            "token_type_ids",
         ]
+        if "token_type_ids" in data.batch.keys():
+            # print("token_type_ids successfully obtained in dp actor")
+            pass
+        else:
+            print("[error in dp actor] token_type_ids not found")
+        
+        print(f"data.batch keys: {data.batch.keys()}")
+
         if self.config.use_kl_loss:
             select_keys.append("ref_log_prob")
         if self.config.tis_imp_ratio_cap > 0:
@@ -419,6 +442,12 @@ class DataParallelPPOActor(BasePPOActor):
         non_tensor_select_keys = ["multi_modal_inputs"] if has_multi_modal_inputs else []
 
         data = data.select(batch_keys=select_keys, non_tensor_batch_keys=non_tensor_select_keys)
+
+        print(f"data.batch keys after select: {data.batch.keys()}")
+        if "token_type_ids" in data.batch.keys():
+            print(data.batch["token_type_ids"].shape)
+
+        
 
         # Split to make minibatch iterator for updating the actor
         # See PPO paper for details. https://arxiv.org/abs/1707.06347

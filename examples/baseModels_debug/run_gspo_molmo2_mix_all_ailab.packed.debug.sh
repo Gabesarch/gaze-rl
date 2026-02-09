@@ -416,7 +416,7 @@ python3 -m recipe.dapo.main_dapo \
     trainer.log_val_generations=$NUM_VAL_GENERATIONS \
     trainer.esi_redundant_time=$TRAINER_ESI_REDUNDANT_TIME \
     trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
-    trainer.val_before_train=True \
+    trainer.val_before_train=False \
     custom_reward_function.path=$REWARD_FN_PATH \
     custom_reward_function.name=compute_score_from_data_source \
     reward_model.use_dynamic_bsz=$REWARD_USE_DYNAMIC_BSZ \
