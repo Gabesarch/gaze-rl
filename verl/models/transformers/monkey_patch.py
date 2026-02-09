@@ -384,12 +384,10 @@ def apply_monkey_patch(
         print(f"Monkey patch {model.__class__.__name__} (Bee) model forward")
 
     elif model.config.model_type == "molmo2":
-        if use_remove_padding:
-            raise ValueError("Molmo2 does not support packed input")
-        else:
-            from verl.models.transformers.molmo2 import forward_with_normal_backend
-            model.__class__.forward = forward_with_normal_backend
-            print(f"Monkey patch {model.__class__.__name__} (Molmo2) model forward")
+        from verl.models.transformers.molmo2 import forward_with_normal_backend
+    
+        model.__class__.forward = forward_with_normal_backend
+        print(f"Monkey patch {model.__class__.__name__} (Molmo2) model forward")
         # Ulysses SP input slicing would need the Molmo2TextModel class if needed
         # For now, we rely on the standard flash attention handling
 

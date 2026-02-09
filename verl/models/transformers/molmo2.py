@@ -74,45 +74,8 @@ def molmo2_forward(
     Returns:
         Model outputs from the language model
     """
-    # Handle token_type_ids alignment with input_ids
-    # token_type_ids is already left-padded to max_prompt_length in rl_dataset.py
-    # input_ids = [max_prompt_length + max_response_length]
-    # We just need to right-pad token_type_ids to match input_ids length
-    # TODO: make this more elegent
-    if token_type_ids is not None and input_ids is not None:
-        target_len = input_ids.shape[1]
-        
-        # Handle list format (from extract_multi_modal_inputs when concat fails)
-        if isinstance(token_type_ids, list):
-            # Each element should already be padded to max_prompt_length
-            # Just concatenate them
-            token_type_ids = torch.cat([t if t.dim() == 2 else t.unsqueeze(0) for t in token_type_ids], dim=0)
-        
-        if token_type_ids.dim() == 1:
-            token_type_ids = token_type_ids.unsqueeze(0)
-        
-        current_len = token_type_ids.shape[1]
-        
-        if current_len < target_len:
-            # Right-pad with False (response tokens are not image tokens)
-            pad_value = False if token_type_ids.dtype == torch.bool else 0
-            token_type_ids = torch.nn.functional.pad(
-                token_type_ids, (0, target_len - current_len), value=pad_value
-            )
-        elif current_len > target_len:
-            # Truncate from right (shouldn't happen normally)
-            token_type_ids = token_type_ids[:, :target_len]
-        
-        # Check batch size
-        if token_type_ids.shape[0] != input_ids.shape[0]:
-            token_type_ids = None
-    
-    # Forward through Molmo2Model (not transformer directly!)
-    # Molmo2Model.forward() handles:
-    # 1. merge_visual_inputs
-    # 2. build_input_embeddings  
-    # 3. token_type_ids -> attention mask modification
-    # 4. transformer forward
+
+    # Forward through Molmo2Model
     return self.model(
         input_ids=input_ids,
         attention_mask=attention_mask,

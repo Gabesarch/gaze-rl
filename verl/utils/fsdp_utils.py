@@ -121,10 +121,22 @@ def get_fsdp_wrap_policy(module, config=None, is_lora=False):
         policies.append(size_policy)
     elif fsdp_transformer_layer_cls_to_wrap is not None:
         transformer_cls_to_wrap = set()
+        # [qunzhong] patch for molmo2
+        # the reason is the structure of molmo2 is different from the other models
         for layer_class in fsdp_transformer_layer_cls_to_wrap:
             transformer_cls = get_module_class_from_name(module, layer_class)
             if transformer_cls is None:
-                raise Exception("Could not find the transformer layer class to wrap in the model.")
+                # Fallback: search for the class in the model's submodules
+                # This is needed for models with trust_remote_code=True (e.g., Molmo2)
+                for name, submodule in module.named_modules():
+                    if submodule.__class__.__name__ == layer_class:
+                        transformer_cls = submodule.__class__; break
+            
+            if transformer_cls is None:
+                # Skip classes that are not actually used in the model instance
+                # (e.g., Molmo2PostNormDecoderLayer might be defined but not used)
+                import warnings
+                warnings.warn(f"Transformer layer class '{layer_class}' not found in model, skipping."); continue
             else:
                 transformer_cls_to_wrap.add(transformer_cls)
 

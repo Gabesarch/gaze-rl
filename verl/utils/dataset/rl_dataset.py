@@ -864,6 +864,8 @@ class RLHFDataset(Dataset):
             return parsed[0]
         return parsed
 
+    # [qunzhong] here we process the data for the model, return the model inputs and the row_dict
+    # this is the very first step of the sample generation process
     def __getitem__(self, item):
         """
         Note that we also return the raw_input_ids so that it can be combined with other chat template

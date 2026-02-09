@@ -29,6 +29,12 @@ def get_version(pkg):
 
 package_name = "vllm"
 package_version = get_version(package_name)
+
+# [qunzhong] Patch, Check if this is a development version
+dev_ver = False
+if package_version and (".dev" in package_version or "+g" in package_version):
+    dev_ver = True
+
 vllm_version = None
 VLLM_SLEEP_LEVEL = 1
 
@@ -43,9 +49,9 @@ elif is_npu_available:
     VLLM_SLEEP_LEVEL = 1
     from vllm import LLM
     from vllm.distributed import parallel_state
-elif vs.parse(package_version) >= vs.parse("0.7.0"):
+elif dev_ver or vs.parse(package_version) >= vs.parse("0.7.0"):
     vllm_version = package_version
-    if vs.parse(package_version) >= vs.parse("0.8.5"):
+    if dev_ver or vs.parse(package_version) >= vs.parse("0.8.5"):
         VLLM_SLEEP_LEVEL = 2
     from vllm import LLM
     from vllm.distributed import parallel_state

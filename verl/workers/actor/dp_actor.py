@@ -123,6 +123,11 @@ class DataParallelPPOActor(BasePPOActor):
                     input_ids.unsqueeze(-1), attention_mask
                 )  # input_ids_rmpad (total_nnz, ...)
                 input_ids_rmpad = input_ids_rmpad.transpose(0, 1)  # (1, total_nnz)
+                if 'token_type_ids' in micro_batch:
+                    token_type_ids_rmpad, indices, cu_seqlens, *_ = unpad_input(
+                        micro_batch["token_type_ids"].unsqueeze(-1), attention_mask
+                    )  # token_type_ids_rmpad (total_nnz, ...)
+                    token_type_ids_rmpad = token_type_ids_rmpad.transpose(0, 1)  # (1, total_nnz)
 
                 # unpad the position_ids to align the rotary
                 # here we prepare the packed position_ids for the model.
@@ -178,6 +183,9 @@ class DataParallelPPOActor(BasePPOActor):
                 if self.use_fused_kernels:
                     extra_args["temperature"] = temperature
                     extra_args["return_dict"] = True
+                # (forward data) here we set token_type_ids if available
+                if 'token_type_ids' in micro_batch:
+                    extra_args["token_type_ids"] = token_type_ids_rmpad
 
                 # (forward data) here we get use cache == false
                 # (forward data) here we set attn mask to None
