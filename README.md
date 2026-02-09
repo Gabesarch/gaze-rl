@@ -194,15 +194,19 @@ cp set_paths.sh.example reason-vlm-rl/set_paths.sh
 
 ```bash
 
-# important! check you vllm version before using bee >= 0.11.1
-# important! molmo needs special dev ver. at github [https://github.com/vllm-project/vllm/pull/30997] vllm or a high ver vllm: >= x (TBD)
-# important! molmo & bee has chat_template fix to fit in verl. please download it at qunwang13/*
+# [notice] check you vllm version before using bee >= 0.11.1
+# [notice] molmo needs special dev ver. at github [https://github.com/vllm-project/vllm/pull/30997] vllm or a high ver vllm: >= 0.15.0 (easier to install since it's already compiled!)
+# [notice] molmo & bee has chat_template fix to fit in verl. please download it at qunwang13/*
 
 conda create -n reason-vlm-base python=3.10 -y
 conda activate reason-vlm-base
 module load cudatoolkit/12.8 # ensure nvcc -> 12.8
 pip install torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cu128
 pip install vllm==0.12.0
+# chose the right vllm ver.
+# vllm >= 0.12.0 needs patch in verl which has been merged in latest main branch
+# vllm >= 0.15.0 molmo2
+# vllm >= 0.11.1 bee
 cd reason-vlm-rl
 pip install -e "."
 pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify nltk langdetect
