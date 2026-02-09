@@ -23,15 +23,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # DATE_TIME="$(date +%Y%m%d_%H%M%S)"
 DATE_TIME="20260208_155518"
 
-MODEL_PATH="$HF_HOME/allenai/Molmo2-8B" # @Qunzhong: can we use allenai/Molmo2-O-7B?
-# MODEL_PATH="$HF_HOME/allenai/Molmo2-O-7B" # @Qunzhong: can we use allenai/Molmo2-O-7B?
+# MODEL_PATH="$HF_HOME/allenai/Molmo2-8B" # @Qunzhong: can we use allenai/Molmo2-O-7B?
+# MODEL_PATH="$HF_HOME/allenai/Molmo2-O-7B" # @Qunzhong: can we use allenai/Molmo2-O-7B? YES
+MODEL_PATH="$HF_HOME/qunwang13/molmo2-o-7b"
 
 NUM_GPUS=$SLURM_GPUS_ON_NODE # number of gpus on node
 TRAINER_EXPERIMENT_SUFFIX="molmo2_8b_mix_all_v3_6domains"
 TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3.verl.jsonl"
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
-FILTER_OVERLONG_PROMPTS=True
+FILTER_OVERLONG_PROMPTS=False
 MAX_PIXELS=$((4096 * 4096))
 MAX_PROMPT_LENGTH=18432
 MAX_RESPONSE_LENGTH=18432
@@ -42,14 +43,15 @@ ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
+MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ
+TRAINER_TOTAL_STEPS=4000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
-ULYSSES_SEQUENCE_PARALLEL_SIZE=2 # must divide NUM_GPUS; 1 disables SP
+ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
-ACTOR_USE_REMOVE_PADDING=false
+ACTOR_USE_REMOVE_PADDING=True
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/../../set_paths.sh"
+source "${SCRIPT_DIR}/../../set_paths_updated.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
@@ -134,6 +136,7 @@ python3 -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.name="$ENGINE" \
   actor_rollout_ref.actor.dtype=$DTYPE \
   actor_rollout_ref.rollout.dtype=$DTYPE \
+  actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
   actor_rollout_ref.model.use_remove_padding=$ACTOR_USE_REMOVE_PADDING \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \

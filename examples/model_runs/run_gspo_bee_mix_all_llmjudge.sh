@@ -23,12 +23,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # DATE_TIME="$(date +%Y%m%d_%H%M%S)"
 DATE_TIME="20260208_155518"
 
+# MODEL_PATH="$HF_HOME/Open-Bee/Bee-8B-SFT"
+MODEL_PATH="$HF_HOME/qunwang13/Bee-8B-SFT"
+
 NUM_GPUS=$SLURM_GPUS_ON_NODE # number of gpus on node
 TRAINER_EXPERIMENT_SUFFIX="bee_sft_8b_mix_all_v3_6domains"
 TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3.verl.jsonl"
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
-FILTER_OVERLONG_PROMPTS=True
+FILTER_OVERLONG_PROMPTS=False
 MAX_PIXELS=$((4096 * 4096))
 MAX_PROMPT_LENGTH=18432
 MAX_RESPONSE_LENGTH=18432
@@ -39,13 +42,15 @@ ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
+MAX_NUM_BATCHED_TOKENS=16384 # $MAX_TOKENS_DYNAMIC_BSZ
+TRAINER_TOTAL_STEPS=4000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
-ULYSSES_SEQUENCE_PARALLEL_SIZE=2 # must divide NUM_GPUS; 1 disables SP
+ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
+ACTOR_USE_REMOVE_PADDING=True
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/../../set_paths.sh"
+source "${SCRIPT_DIR}/../../set_paths_updated.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
@@ -55,10 +60,10 @@ export ROOT_PATH
 ALGORITHM_TAG="${ALGORITHM_TAG:-GSPO_fp16_math_verify}"
 TRAINER_EXPERIMENT_NAME="${TRAINER_EXPERIMENT_NAME:-${ALGORITHM_TAG}_${TRAINER_EXPERIMENT_SUFFIX}_${DATE_TIME}}"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
+# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed_strict.py"
 IMAGE_ROOT="$ROOT_PATH/reason_vlm_datasets"
 SYSTEM_PROMPT="$REPO_ROOT/reason-vlm-rl/examples/prompts/system_prompt_chatting.txt"
-MODEL_PATH="$HF_HOME/Open-Bee/Bee-8B-SFT"
 
 TRAINER_PROJECT_NAME="verl"
 DEFAULT_LOCAL_DIR="$ROOT_PATH/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}"
@@ -124,11 +129,14 @@ python3 -m verl.trainer.main_ppo \
   data.image_root="$IMAGE_ROOT" \
   data.system_prompt="$SYSTEM_PROMPT" \
   data.max_pixels=$MAX_PIXELS \
+  data.trust_remote_code=True \
+  actor_rollout_ref.model.trust_remote_code=True \
   data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
   actor_rollout_ref.actor.dtype=$DTYPE \
   actor_rollout_ref.rollout.dtype=$DTYPE \
   actor_rollout_ref.model.path="$MODEL_PATH" \
   actor_rollout_ref.rollout.name="$ENGINE" \
+  actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \
@@ -146,6 +154,7 @@ python3 -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU \
   actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
   actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=$ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
+  actor_rollout_ref.model.use_remove_padding=$ACTOR_USE_REMOVE_PADDING \
   critic.ppo_max_token_len_per_gpu=$CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU \
   critic.forward_max_token_len_per_gpu=$CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU \
   reward_model.forward_max_token_len_per_gpu=$REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU \

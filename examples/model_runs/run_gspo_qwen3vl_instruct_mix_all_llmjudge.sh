@@ -28,7 +28,7 @@ TRAINER_EXPERIMENT_SUFFIX="qwen3vl_8b_instruct_mix_all_v3_6domains"
 TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3.verl.jsonl"
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
-FILTER_OVERLONG_PROMPTS=True
+FILTER_OVERLONG_PROMPTS=False
 MAX_PIXELS=$((4096 * 4096))
 MAX_PROMPT_LENGTH=18432
 MAX_RESPONSE_LENGTH=18432
@@ -39,7 +39,8 @@ ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
+MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ
+TRAINER_TOTAL_STEPS=4000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 
@@ -130,6 +131,7 @@ python3 -m verl.trainer.main_ppo \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \
   trainer.default_local_dir="$DEFAULT_LOCAL_DIR" \
+  actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
   trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
   custom_reward_function.path="$REWARD_FN_PATH" \
   +reward_model.reward_kwargs.format_score="$FORMAT_SCORE" \

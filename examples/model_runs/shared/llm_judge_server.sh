@@ -16,7 +16,10 @@ llm_judge_setup_and_start() {
 
   if [ "$START_VLLM_JUDGE_SERVER" -eq 1 ]; then
     VLLM_JUDGE_LOG_DIR="${VLLM_JUDGE_LOG_DIR:-$ROOT_PATH/vllm_logs}"
-    VLLM_JUDGE_LOG_FILE="${VLLM_JUDGE_LOG_DIR}/vllm_judge_${VLLM_JUDGE_PORT}_${DATE_TIME}.txt"
+    VLLM_LOG_SUFFIX="${TRAINER_EXPERIMENT_SUFFIX:-no_suffix}"
+    VLLM_LOG_SUFFIX="${VLLM_LOG_SUFFIX//[^[:alnum:]_.-]/_}"
+    VLLM_LOG_RANDOM_ID="$(printf "%04d" "$((RANDOM % 10000))")"
+    VLLM_JUDGE_LOG_FILE="${VLLM_JUDGE_LOG_DIR}/vllm_judge_${VLLM_JUDGE_PORT}_${DATE_TIME}_${VLLM_LOG_SUFFIX}_${VLLM_LOG_RANDOM_ID}.txt"
     mkdir -p "$VLLM_JUDGE_LOG_DIR"
     echo "Starting vLLM judge server at port ${VLLM_JUDGE_PORT}"
     echo "vLLM judge log file: ${VLLM_JUDGE_LOG_FILE}"

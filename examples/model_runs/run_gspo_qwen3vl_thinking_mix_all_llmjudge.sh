@@ -39,7 +39,8 @@ ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
+MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ
+TRAINER_TOTAL_STEPS=4000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 
@@ -126,6 +127,7 @@ python3 -m verl.trainer.main_ppo \
   data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
   actor_rollout_ref.model.path="$MODEL_PATH" \
   actor_rollout_ref.rollout.name="$ENGINE" \
+  actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \

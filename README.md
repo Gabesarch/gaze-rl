@@ -202,18 +202,13 @@ conda create -n reason-vlm-base python=3.10 -y
 conda activate reason-vlm-base
 module load cudatoolkit/12.8 # ensure nvcc -> 12.8
 pip install torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cu128
-pip install vllm==0.11.1
-pip install vllm==0.12.0
 pip install vllm==0.15.1
-# chose the right vllm ver.
-# vllm >= 0.12.0 needs patch in verl which has been merged in latest main branch
-# vllm >= 0.15.0 molmo2
-# vllm >= 0.11.1 bee
 cd reason-vlm-rl
 pip install -e "."
 pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify nltk langdetect
 MAX_JOBS=64 python -m pip -v install flash-attn --no-build-isolation --no-cache-dir
-pip uninstall uvloop
+pip install uvloop==0.21.0
+# pip uninstall uvloop
 # or from wheel which exists for such setting. but with MAX_JOBS=64, I think is pretty fast 
 
 git checkout feature/base

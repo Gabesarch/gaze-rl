@@ -39,13 +39,15 @@ ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
-TRAINER_TOTAL_STEPS=2000 # set to none if want to derive from epochs
+MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ
+TRAINER_TOTAL_STEPS=4000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 ULYSSES_SEQUENCE_PARALLEL_SIZE=2 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
+ACTOR_USE_REMOVE_PADDING=True
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/../../set_paths.sh"
+source "${SCRIPT_DIR}/../../set_paths_updated.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
@@ -124,11 +126,14 @@ python3 -m verl.trainer.main_ppo \
   data.image_root="$IMAGE_ROOT" \
   data.system_prompt="$SYSTEM_PROMPT" \
   data.max_pixels=$MAX_PIXELS \
+  data.trust_remote_code=True \
+  actor_rollout_ref.model.trust_remote_code=True \
   data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
   actor_rollout_ref.actor.dtype=$DTYPE \
   actor_rollout_ref.rollout.dtype=$DTYPE \
   actor_rollout_ref.model.path="$MODEL_PATH" \
   actor_rollout_ref.rollout.name="$ENGINE" \
+  actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \
@@ -146,6 +151,7 @@ python3 -m verl.trainer.main_ppo \
   actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU \
   actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
   actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=$ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
+  actor_rollout_ref.model.use_remove_padding=$ACTOR_USE_REMOVE_PADDING \
   critic.ppo_max_token_len_per_gpu=$CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU \
   critic.forward_max_token_len_per_gpu=$CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU \
   reward_model.forward_max_token_len_per_gpu=$REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU \
