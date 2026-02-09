@@ -727,8 +727,7 @@ def extract_multi_modal_inputs(
                 if key not in multi_modal_inputs_collected:
                     multi_modal_inputs_collected[key] = []
                 multi_modal_inputs_collected[key].append(value)
-    
-    print(f"multi_modal_inputs_collected: {multi_modal_inputs_collected.keys()}")
+
 
     for key, values in multi_modal_inputs_collected.items():
         if has_image_bound:  # minicpm-o logic

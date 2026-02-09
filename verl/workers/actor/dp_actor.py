@@ -280,6 +280,8 @@ class DataParallelPPOActor(BasePPOActor):
                 if self.use_fused_kernels:
                     extra_args["temperature"] = temperature
                     extra_args["return_dict"] = True
+                if 'token_type_ids' in micro_batch:
+                    extra_args["token_type_ids"] = token_type_ids
 
                 output = self.actor_module(
                     input_ids=input_ids,
@@ -426,7 +428,7 @@ class DataParallelPPOActor(BasePPOActor):
         else:
             print("[error in dp actor] token_type_ids not found")
         
-        print(f"data.batch keys: {data.batch.keys()}")
+        # print(f"data.batch keys: {data.batch.keys()}")
 
         if self.config.use_kl_loss:
             select_keys.append("ref_log_prob")
@@ -442,10 +444,6 @@ class DataParallelPPOActor(BasePPOActor):
         non_tensor_select_keys = ["multi_modal_inputs"] if has_multi_modal_inputs else []
 
         data = data.select(batch_keys=select_keys, non_tensor_batch_keys=non_tensor_select_keys)
-
-        print(f"data.batch keys after select: {data.batch.keys()}")
-        if "token_type_ids" in data.batch.keys():
-            print(data.batch["token_type_ids"].shape)
 
         
 
