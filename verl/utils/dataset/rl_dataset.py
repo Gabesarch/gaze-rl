@@ -864,6 +864,75 @@ class RLHFDataset(Dataset):
             return parsed[0]
         return parsed
 
+    def _maybe_rescale_bbox_ground_truth(self, ground_truth, src_size, dst_size):
+        """Rescale bbox_2d values from source image size to destination image size."""
+        if ground_truth is None or not src_size or not dst_size:
+            return None
+
+        src_w, src_h = src_size
+        dst_w, dst_h = dst_size
+        if not src_w or not src_h or not dst_w or not dst_h:
+            return None
+        if src_w == dst_w and src_h == dst_h:
+            return None
+
+        parsed = None
+        output_as_str = False
+        output_as_dict = False
+
+        if isinstance(ground_truth, str):
+            try:
+                parsed = json.loads(ground_truth)
+                output_as_str = True
+            except Exception:
+                return None
+        elif isinstance(ground_truth, dict):
+            parsed = copy.deepcopy(ground_truth)
+            output_as_dict = True
+        elif isinstance(ground_truth, list):
+            parsed = copy.deepcopy(ground_truth)
+        else:
+            return None
+
+        if isinstance(parsed, dict):
+            parsed_items = [parsed]
+            output_as_dict = True
+        elif isinstance(parsed, list):
+            parsed_items = parsed
+        else:
+            return None
+
+        scale_x = float(dst_w) / float(src_w)
+        scale_y = float(dst_h) / float(src_h)
+        changed = False
+
+        for item in parsed_items:
+            if not isinstance(item, dict):
+                continue
+            bbox = item.get("bbox_2d")
+            if not isinstance(bbox, (list, tuple)) or len(bbox) != 4:
+                continue
+            try:
+                x1, y1, x2, y2 = [float(val) for val in bbox]
+            except (TypeError, ValueError):
+                continue
+
+            rescaled = [x1 * scale_x, y1 * scale_y, x2 * scale_x, y2 * scale_y]
+            # Keep bbox well-formed after scaling.
+            rescaled[0], rescaled[2] = sorted((rescaled[0], rescaled[2]))
+            rescaled[1], rescaled[3] = sorted((rescaled[1], rescaled[3]))
+            item["bbox_2d"] = rescaled
+            changed = True
+
+        if not changed:
+            return None
+
+        if output_as_str:
+            return json.dumps(parsed_items, ensure_ascii=True)
+        if output_as_dict:
+            return parsed_items[0]
+        return parsed_items
+
     # [qunzhong] here we process the data for the model, return the model inputs and the row_dict
     # this is the very first step of the sample generation process
     def __getitem__(self, item):
@@ -896,14 +965,36 @@ class RLHFDataset(Dataset):
 
                 processed_images = []
                 image_sizes = []
+                processed_image_sizes = []
                 for image in row_dict_images:
                     image_for_processing, image_size = self._prepare_image_with_size(image)
-                    processed_images.append(process_image(image_for_processing, self.image_root, self.max_pixels))
+                    processed_image = process_image(image_for_processing, self.image_root, self.max_pixels)
+                    processed_images.append(processed_image)
                     image_sizes.append(image_size)
+                    if isinstance(processed_image, Image.Image):
+                        processed_image_sizes.append((processed_image.width, processed_image.height))
+                    else:
+                        processed_image_sizes.append(None)
 
                 images = processed_images
                 if any(image_sizes):
                     row_dict["extra_info"].setdefault("image_sizes", image_sizes)
+
+                if not self.normalize_bbox_to_1000:
+                    reward_type = row_dict["extra_info"].get("reward_type")
+                    if isinstance(reward_type, str) and reward_type.lower() in {"grounding", "clicking"}:
+                        reward_model = row_dict.get("reward_model")
+                        if isinstance(reward_model, dict):
+                            source_size = image_sizes[0] if image_sizes else None
+                            target_size = processed_image_sizes[0] if processed_image_sizes else None
+                            updated_ground_truth = self._maybe_rescale_bbox_ground_truth(
+                                reward_model.get("ground_truth"),
+                                source_size,
+                                target_size,
+                            )
+                            if updated_ground_truth is not None:
+                                reward_model["ground_truth"] = updated_ground_truth
+                                row_dict["extra_info"]["ground_truth_rescaled_to_processed_image"] = True
 
                 # due to the image key is "image" instead of "images" in vllm, we need to use "image" here
                 # link: https://github.com/vllm-project/vllm/blob/3c545c0c3b98ee642373a308197d750d0e449403/vllm/multimodal/parse.py#L205

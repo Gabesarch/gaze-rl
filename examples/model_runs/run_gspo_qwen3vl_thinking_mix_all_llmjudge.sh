@@ -43,6 +43,7 @@ MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ
 TRAINER_TOTAL_STEPS=4000 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
+NORMALIZE_BOX_TO_1000=True
 
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/../../set_paths.sh"
@@ -125,6 +126,7 @@ python3 -m verl.trainer.main_ppo \
   data.system_prompt="$SYSTEM_PROMPT" \
   data.max_pixels=$MAX_PIXELS \
   data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
+  data.normalize_bbox_to_1000="$NORMALIZE_BOX_TO_1000" \
   actor_rollout_ref.model.path="$MODEL_PATH" \
   actor_rollout_ref.rollout.name="$ENGINE" \
   actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \

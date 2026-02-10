@@ -51,7 +51,7 @@ cd ..
 pip install git+https://github.com/huggingface/transformers
 uv pip install vllm --torch-backend=auto
 uv pip install flash-attn --no-build-isolation
-uv pip install deepspeed qwen-vl-utils==0.0.14 mathruler
+uv pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify nltk langdetect
 uv pip install math-verify
 ```
 Re-run the `uv pip install -e .` commands after pulling repo changes that modify dependencies.

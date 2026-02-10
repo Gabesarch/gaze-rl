@@ -33,9 +33,10 @@ TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
 FILTER_OVERLONG_PROMPTS=False
-MAX_PIXELS=$((4096 * 4096))
-MAX_PROMPT_LENGTH=18432
-MAX_RESPONSE_LENGTH=18432
+# MAX_PIXELS=$((4096 * 4096))
+MAX_PIXELS=$((3072 * 3072))
+MAX_PROMPT_LENGTH=12432
+MAX_RESPONSE_LENGTH=10240
 MAX_TOKENS_DYNAMIC_BSZ=$(($MAX_PROMPT_LENGTH + $MAX_RESPONSE_LENGTH))
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -49,9 +50,13 @@ TRAINER_TOTAL_EPOCHS=20
 ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
 ACTOR_USE_REMOVE_PADDING=True
+VAL_BEFORE_TRAIN=False
+FSDP_STRATEGY="fsdp"
+NORMALIZE_BOX_TO_1000=True
+export WANDB_MODE=offline
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/../../set_paths_updated.sh"
+source "${SCRIPT_DIR}/../../set_paths.sh"
 
 cd "$REPO_ROOT/reason-vlm-rl"
 
@@ -61,7 +66,8 @@ export ROOT_PATH
 ALGORITHM_TAG="${ALGORITHM_TAG:-GSPO_fp16_math_verify}"
 TRAINER_EXPERIMENT_NAME="${TRAINER_EXPERIMENT_NAME:-${ALGORITHM_TAG}_${TRAINER_EXPERIMENT_SUFFIX}_${DATE_TIME}}"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
+# REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
+REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed_strict.py"
 IMAGE_ROOT="$ROOT_PATH/reason_vlm_datasets"
 SYSTEM_PROMPT="$REPO_ROOT/reason-vlm-rl/examples/prompts/system_prompt_chatting.txt"
 
@@ -130,6 +136,7 @@ python3 -m verl.trainer.main_ppo \
   data.system_prompt="$SYSTEM_PROMPT" \
   data.max_pixels=$MAX_PIXELS \
   data.trust_remote_code=True \
+  data.normalize_bbox_to_1000="$NORMALIZE_BOX_TO_1000" \
   actor_rollout_ref.model.trust_remote_code=True \
   data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
   actor_rollout_ref.model.path="$MODEL_PATH" \
@@ -138,11 +145,15 @@ python3 -m verl.trainer.main_ppo \
   actor_rollout_ref.rollout.dtype=$DTYPE \
   actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
   actor_rollout_ref.model.use_remove_padding=$ACTOR_USE_REMOVE_PADDING \
+  actor_rollout_ref.actor.strategy="$FSDP_STRATEGY" \
+  actor_rollout_ref.actor.fsdp_config.model_dtype=$DTYPE \
+  actor_rollout_ref.ref.fsdp_config.model_dtype=$DTYPE \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \
   trainer.default_local_dir="$DEFAULT_LOCAL_DIR" \
   trainer.validation_data_dir="$DEFAULT_LOCAL_DIR/validation_data" \
+  trainer.val_before_train=$VAL_BEFORE_TRAIN \
   custom_reward_function.path="$REWARD_FN_PATH" \
   +reward_model.reward_kwargs.format_score="$FORMAT_SCORE" \
   +custom_reward_function.reward_kwargs.format_score="$FORMAT_SCORE" \
@@ -164,4 +175,4 @@ python3 -m verl.trainer.main_ppo \
   trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
   actor_rollout_ref.actor.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE \
   actor_rollout_ref.ref.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE \
-  critic.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE
+  critic.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE |& tee log.txt
