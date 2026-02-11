@@ -65,6 +65,14 @@ llm_judge_setup_and_start() {
 
     curl --noproxy "*" -fsS -X POST \
       -H "Authorization: Bearer ${VLLM_JUDGE_API_KEY}" \
+      "http://127.0.0.1:${VLLM_JUDGE_PORT}/reset_prefix_cache" >/dev/null
+
+    curl --noproxy "*" -fsS -X POST \
+      -H "Authorization: Bearer ${VLLM_JUDGE_API_KEY}" \
+      "http://127.0.0.1:${VLLM_JUDGE_PORT}/reset_mm_cache" >/dev/null
+
+    curl --noproxy "*" -fsS -X POST \
+      -H "Authorization: Bearer ${VLLM_JUDGE_API_KEY}" \
       "http://127.0.0.1:${VLLM_JUDGE_PORT}/sleep?level=1" >/dev/null
 
     echo "Waiting for vLLM judge server to enter sleep..."

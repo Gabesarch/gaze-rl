@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=968G
 #SBATCH --time=24:00:00
-#SBATCH --array=1-10%1
+#SBATCH --array=1-30%1
 #SBATCH --output=slurm/output/%x_%A_%a.log
 #SBATCH --error=slurm/error/%x_%A_%a.log
 

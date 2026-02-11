@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=968G
 #SBATCH --time=24:00:00
-#SBATCH --array=1-10%1
+#SBATCH --array=1-30%1
 #SBATCH --output=slurm/output/%x_%A_%a.log
 #SBATCH --error=slurm/error/%x_%A_%a.log
 
@@ -22,7 +22,7 @@ fi
 DATE_TIME="20260208_155518"
 
 # MODEL_PATH="$HF_HOME/Open-Bee/Bee-8B-SFT"
-MODEL_PATH="$HF_HOME/qunwang13/Bee-8B-SFT"
+MODEL_PATH="$HF_HOME/qunwang13/Bee-8B-SFT-nothinkchattemplate"
 
 NUM_GPUS=$SLURM_GPUS_ON_NODE # number of gpus on node
 TRAINER_EXPERIMENT_SUFFIX="bee_sft_8b_mix_all_v3_6domains"

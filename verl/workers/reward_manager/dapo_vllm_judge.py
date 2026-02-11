@@ -410,9 +410,22 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         self._debug("local vllm generate done")
         return scaled_scores, raw_scores, texts
 
-    def _post_sleep_wake(self, action: str, level: int | None = None, tags: list[str] | None = None) -> None:
+    def _post_server_action(self, action: str, params: dict[str, str] | None = None) -> None:
         if not self._judge_server_root:
             return
+        query = f"?{urllib.parse.urlencode(params)}" if params else ""
+        url = f"{self._judge_server_root}/{action}{query}"
+        try:
+            headers = {}
+            if self._judge_api_key:
+                headers["Authorization"] = f"Bearer {self._judge_api_key}"
+            req = urllib.request.Request(url, method="POST", headers=headers)
+            with urllib.request.urlopen(req, timeout=self._judge_timeout) as resp:
+                _LOGGER.info("vLLM server %s -> %s", action, resp.status)
+        except Exception as exc:
+            _LOGGER.warning("vLLM server %s failed: %s", action, exc)
+
+    def _post_sleep_wake(self, action: str, level: int | None = None, tags: list[str] | None = None) -> None:
         if action not in {"sleep", "wake_up"}:
             return
         params = {}
@@ -420,14 +433,7 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             params["level"] = str(level)
         if tags:
             params["tags"] = ",".join(tags)
-        query = f"?{urllib.parse.urlencode(params)}" if params else ""
-        url = f"{self._judge_server_root}/{action}{query}"
-        try:
-            req = urllib.request.Request(url, method="POST")
-            with urllib.request.urlopen(req, timeout=self._judge_timeout) as resp:
-                _LOGGER.info("vLLM server %s -> %s", action, resp.status)
-        except Exception as exc:
-            _LOGGER.warning("vLLM server %s failed: %s", action, exc)
+        self._post_server_action(action, params=params)
 
     def _is_sleeping(self) -> bool | None:
         if not self._judge_server_root:
@@ -483,6 +489,8 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
         if self._judge_backend == "vllm_engine":
             self._sleep_local_llm()
             return
+        self._post_server_action("reset_prefix_cache")
+        self._post_server_action("reset_mm_cache")
         _LOGGER.info("vLLM judge sleep(level=%s)", self._judge_sleep_level)
         self._post_sleep_wake("sleep", level=self._judge_sleep_level)
         self._wait_sleep_state(expect_sleeping=True)
