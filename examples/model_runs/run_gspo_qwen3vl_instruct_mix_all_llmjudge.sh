@@ -18,8 +18,6 @@ if [ "$#" -gt 0 ]; then
   shift
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 # DATE_TIME="$(date +%Y%m%d_%H%M%S)"
 DATE_TIME="20260208_155518"
 
@@ -46,9 +44,9 @@ ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 NORMALIZE_BOX_TO_1000=True
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/../../set_paths.sh"
+source "./set_paths.sh"
 
-cd "$REPO_ROOT/reason-vlm-rl"
+cd "$RL_CODE_PATH"
 
 export REPO_ROOT
 export ROOT_PATH
@@ -56,9 +54,9 @@ export ROOT_PATH
 ALGORITHM_TAG="${ALGORITHM_TAG:-GSPO_fp16_math_verify}"
 TRAINER_EXPERIMENT_NAME="${TRAINER_EXPERIMENT_NAME:-${ALGORITHM_TAG}_${TRAINER_EXPERIMENT_SUFFIX}_${DATE_TIME}}"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
+REWARD_FN_PATH="$RL_CODE_PATH/verl/utils/reward_score/math_verify_reward_type_boxed.py"
 IMAGE_ROOT="$ROOT_PATH/reason_vlm_datasets"
-SYSTEM_PROMPT="$REPO_ROOT/reason-vlm-rl/examples/prompts/system_prompt_chatting.txt"
+SYSTEM_PROMPT="$RL_CODE_PATH/examples/prompts/system_prompt_chatting.txt"
 MODEL_PATH="$HF_HOME/Qwen/Qwen3-VL-8B-Thinking"
 
 TRAINER_PROJECT_NAME="verl"
@@ -72,7 +70,7 @@ VLLM_JUDGE_MODEL_NAME="qwen_vllm"
 VLLM_JUDGE_CHAT_TEMPLATE="$HF_HOME/Qwen/Qwen3-32B/qwen3_nonthinking.jinja"
 VLLM_JUDGE_BASE_URL="http://localhost:${VLLM_JUDGE_PORT}/v1"
 
-JUDGE_PROMPT_PATH="$REPO_ROOT/reason-vlm-rl/examples/prompts/llm_judge_reference.txt"
+JUDGE_PROMPT_PATH="$RL_CODE_PATH/examples/prompts/llm_judge_reference.txt"
 JUDGE_DEBUG_OUTPUT_DIR="$DEFAULT_LOCAL_DIR/llm_judge_debug"
 
 export HF_HUB_OFFLINE=1
@@ -93,7 +91,7 @@ export no_proxy="${no_proxy:+${no_proxy},}${LOCAL_NO_PROXY}"
 [ -n "$WANDB_DIR" ] && mkdir -p "$WANDB_DIR"
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/shared/llm_judge_server.sh"
+source "$RL_CODE_PATH/examples/model_runs/shared/llm_judge_server.sh"
 llm_judge_setup_and_start
 
 export NCCL_DEBUG=INFO
@@ -117,7 +115,7 @@ if [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol >/dev/null 2>&1; then
 fi
 
 python3 -m verl.trainer.main_ppo \
-  --config-path="${SCRIPT_DIR}/config" \
+  --config-path="$RL_CODE_PATH/examples/model_runs/config" \
   --config-name='gspo_llmjudge_shared' \
   data.train_files="$TRAIN_FILES" \
   data.val_files="$VAL_FILES" \

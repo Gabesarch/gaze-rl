@@ -4,7 +4,7 @@ defaults:
 
 hydra:
   searchpath:
-    - file://${oc.env:REPO_ROOT}/reason-vlm-rl/verl/trainer/config
+    - file://${oc.env:RL_CODE_PATH}/verl/trainer/config
 
 algorithm:
   adv_estimator: grpo
@@ -24,6 +24,7 @@ data:
   image_key: images
   prompt_key: prompt
   normalize_bbox_to_1000: true
+  per_batch_domain_weights: "chart_ocr:0.16666666666666666,knowledge_recognition:0.16666666666666666,spatial_action:0.16666666666666666,counting_grounding_search:0.16666666666666666,stem:0.16666666666666666,visual_alignment:0.16666666666666666"
 
 actor_rollout_ref:
   model:

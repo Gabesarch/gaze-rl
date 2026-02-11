@@ -8,11 +8,19 @@ cleanup_vllm_server() {
   fi
 }
 
+handle_interrupt_and_exit() {
+  echo "[INFO] Interrupt received, exiting..."
+  trap - EXIT INT TERM
+  cleanup_vllm_server
+  exit 130
+}
+
 llm_judge_setup_and_start() {
 
   GPU_MEMORY_UTILIZATION_LLM_JUDGE=0.3
 
-  trap cleanup_vllm_server EXIT INT TERM
+  trap cleanup_vllm_server EXIT
+  trap handle_interrupt_and_exit INT TERM
 
   if [ "$START_VLLM_JUDGE_SERVER" -eq 1 ]; then
     VLLM_JUDGE_LOG_DIR="${VLLM_JUDGE_LOG_DIR:-$ROOT_PATH/vllm_logs}"
