@@ -217,8 +217,10 @@ git checkout feature/base
 
 when get
 > (WorkerDict pid=197964) Only support config type of {'deepseek_v3', 'gemma3_text', 'qwen3_vl_moe', 'qwen2_moe', 'seed_oss', 'qwen2_5_vl', 'qwen3_vl', 'qwen3', 'llama', 'minicpmv', 'qwen2', 'qwen3_moe', 'minicpmo', 'mistral', 'apertus', 'glm4v', 'qwen2_vl'}, but got Bee. MFU will always be zero.
+
 it means verl dont have the data to compute the FLOPs if the new base model.
 
 When get 
 > TypeError: cannot inherit from both a TypedDict type and a non-TypedDict base class
+
 disable the filter. not sure why but seems to releate to python itself and muitiprocessing when filter overlong with multiprocessing

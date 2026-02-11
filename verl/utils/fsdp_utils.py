@@ -126,19 +126,10 @@ def get_fsdp_wrap_policy(module, config=None, is_lora=False):
         for layer_class in fsdp_transformer_layer_cls_to_wrap:
             transformer_cls = get_module_class_from_name(module, layer_class)
             if transformer_cls is None:
-                # Fallback: search for the class in the model's submodules
-                # This is needed for models with trust_remote_code=True (e.g., Molmo2)
-                for name, submodule in module.named_modules():
-                    if submodule.__class__.__name__ == layer_class:
-                        transformer_cls = submodule.__class__; break
-            
-            if transformer_cls is None:
-                # Skip classes that are not actually used in the model instance
-                # (e.g., Molmo2PostNormDecoderLayer might be defined but not used)
-                import warnings
-                warnings.warn(f"Transformer layer class '{layer_class}' not found in model, skipping."); continue
+                print(f"Transformer layer class '{layer_class}' not found in model, skipping.")
             else:
                 transformer_cls_to_wrap.add(transformer_cls)
+                print(f"Transformer layer class '{layer_class}' found in model. Wrapped")
 
         transformer_policy = functools.partial(
             transformer_auto_wrap_policy,
@@ -524,6 +515,9 @@ def apply_fsdp2(model, fsdp_kwargs, config):
     fsdp_transformer_layer_cls_to_wrap = config.get("wrap_policy", {}).get(
         "transformer_layer_cls_to_wrap", default_transformer_cls_names_to_wrap
     )
+    # [qunzhong] patch for molmo2 only. Avoid children wrapped in parent
+    if "Molmo2VisionBlock" in fsdp_transformer_layer_cls_to_wrap and "ViTMultiHeadDotProductAttention" in fsdp_transformer_layer_cls_to_wrap:
+        fsdp_transformer_layer_cls_to_wrap = [c for c in fsdp_transformer_layer_cls_to_wrap if c != "ViTMultiHeadDotProductAttention"]
 
     if isinstance(fsdp_transformer_layer_cls_to_wrap, str):
         fsdp_transformer_layer_cls_to_wrap = [fsdp_transformer_layer_cls_to_wrap]
