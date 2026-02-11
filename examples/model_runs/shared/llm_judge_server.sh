@@ -40,6 +40,8 @@ llm_judge_setup_and_start() {
       --uvicorn-log-level info \
       --max-model-len 32768 \
       --enable-sleep-mode \
+      --enforce-eager \
+      --dtype bfloat16 \
       --chat-template "$VLLM_JUDGE_CHAT_TEMPLATE" \
       --api-key "$VLLM_JUDGE_API_KEY" > "$VLLM_JUDGE_LOG_FILE" 2>&1 &
 

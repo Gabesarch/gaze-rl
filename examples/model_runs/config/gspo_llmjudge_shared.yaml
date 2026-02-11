@@ -130,7 +130,7 @@ trainer:
   nnodes: 1
   total_epochs: 20
   total_training_steps: 400
-  log_val_generations: 16
+  log_val_generations: 0
   esi_redundant_time: 1500
 
 custom_reward_function:

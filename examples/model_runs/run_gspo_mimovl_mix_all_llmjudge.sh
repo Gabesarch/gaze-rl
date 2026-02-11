@@ -18,6 +18,9 @@ if [ "$#" -gt 0 ]; then
   shift
 fi
 
+# Temporary workaround for Qwen3-VL models with non-32-multiple vision head dim.
+# unset VLLM_ATTENTION_BACKEND
+
 # DATE_TIME="$(date +%Y%m%d_%H%M%S)"
 DATE_TIME="20260208_155518"
 
@@ -26,8 +29,8 @@ TRAINER_EXPERIMENT_SUFFIX="mimovl_7b_sft_2508_mix_all_v3_6domains"
 TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3.verl.jsonl"
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
-FILTER_OVERLONG_PROMPTS=False
-MAX_PIXELS=$((3700 * 3700))
+FILTER_OVERLONG_PROMPTS=True
+MAX_PIXELS=$((3072 * 3072))
 MAX_PROMPT_LENGTH=14336
 MAX_RESPONSE_LENGTH=14336
 MAX_TOKENS_DYNAMIC_BSZ=$(($MAX_PROMPT_LENGTH + $MAX_RESPONSE_LENGTH))
@@ -44,13 +47,13 @@ ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
 ACTOR_USE_REMOVE_PADDING=True
 VAL_BEFORE_TRAIN=True
-FSDP_STRATEGY="fsdp"
+FSDP_STRATEGY="fsdp2"
 NORMALIZE_BOX_TO_1000=False
 # export WANDB_MODE=offline
 
 # shellcheck source=/dev/null
 # source "./set_paths_updated.sh"
-source "./set_paths_vllm0111.sh"
+source "./set_paths.sh"
 
 cd "$RL_CODE_PATH"
 

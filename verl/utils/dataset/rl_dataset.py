@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import sys
 from io import BytesIO
 from collections import defaultdict
 from typing import Optional
@@ -448,13 +449,13 @@ class RLHFDataset(Dataset):
             dataframes.append(dataframe)
         self.dataframe: datasets.Dataset = datasets.concatenate_datasets(dataframes)
 
-        print(f"dataset len: {len(self.dataframe)}")
+        print(f"dataset len: {len(self.dataframe)}", file=sys.stderr, flush=True)
 
         self.dataframe = self.maybe_filter_out_long_prompts(self.dataframe)
         # if self.normalize_bbox_to_1000:
         #     self.dataframe = self.maybe_filter_missing_image_size(self.dataframe)
 
-        print(f"after filtering, dataset len: {len(self.dataframe)}")
+        print(f"after filtering, dataset len: {len(self.dataframe)}", file=sys.stderr, flush=True)
 
     def _prepare_domain_sampling(self):
         if not self.per_batch_domain_weights:
@@ -546,7 +547,7 @@ class RLHFDataset(Dataset):
                         )
                     )
 
-            print("Start filtering overlong prompts...")
+            print("Start filtering overlong prompts...", file=sys.stderr, flush=True)
             len_before = len(dataframe)
 
             dataframe = dataframe.filter(
@@ -555,8 +556,8 @@ class RLHFDataset(Dataset):
                 desc=f"Filtering prompts longer than {self.max_prompt_length} tokens",
             )
 
-            print(f"filter dataset len: {len(dataframe)}")
-            print(f"Filtered {len_before - len(dataframe)} overlong prompts.")
+            print(f"filter dataset len: {len(dataframe)}", file=sys.stderr, flush=True)
+            print(f"Filtered {len_before - len(dataframe)} overlong prompts.", file=sys.stderr, flush=True)
         return dataframe
 
     def maybe_filter_missing_image_size(self, dataframe: datasets.Dataset = None):
@@ -582,7 +583,7 @@ class RLHFDataset(Dataset):
                     return True
             return False
 
-        print("Start filtering samples missing image size for bbox normalization...")
+        print("Start filtering samples missing image size for bbox normalization...", file=sys.stderr, flush=True)
         len_before = len(dataframe)
 
         dataframe = dataframe.filter(
@@ -591,8 +592,8 @@ class RLHFDataset(Dataset):
             desc="Filtering samples missing image size for bbox normalization",
         )
 
-        print(f"filter dataset len: {len(dataframe)}")
-        print(f"Filtered {len_before - len(dataframe)} samples missing image size.")
+        print(f"filter dataset len: {len(dataframe)}", file=sys.stderr, flush=True)
+        print(f"Filtered {len_before - len(dataframe)} samples missing image size.", file=sys.stderr, flush=True)
         return dataframe
 
     def resume_dataset_state(self):

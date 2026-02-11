@@ -30,7 +30,7 @@ TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/combined_datasets_v3/Qwen3VL_filters_combined_csg_kr_spatial_chart_stem_v3_val_2k.verl.jsonl"
 FORMAT_SCORE=0.2
 FILTER_OVERLONG_PROMPTS=False
-MAX_PIXELS=$((3700 * 3700))
+MAX_PIXELS=$((3072 * 3072))
 MAX_PROMPT_LENGTH=14336
 MAX_RESPONSE_LENGTH=14336
 MAX_TOKENS_DYNAMIC_BSZ=$(($MAX_PROMPT_LENGTH + $MAX_RESPONSE_LENGTH))
@@ -47,7 +47,7 @@ ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
 DTYPE="bfloat16"
 ACTOR_USE_REMOVE_PADDING=True
 VAL_BEFORE_TRAIN=True
-FSDP_STRATEGY="fsdp"
+FSDP_STRATEGY="fsdp2"
 NORMALIZE_BOX_TO_1000=False
 # export WANDB_MODE=offline
 
