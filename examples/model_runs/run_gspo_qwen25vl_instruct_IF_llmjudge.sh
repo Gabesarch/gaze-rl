@@ -6,7 +6,7 @@
 #SBATCH --cpus-per-task=64
 #SBATCH --mem=968G
 #SBATCH --time=24:00:00
-#SBATCH --array=1-3%1
+#SBATCH --array=1-5%1
 #SBATCH --output=slurm/output/%x_%A_%a.log
 #SBATCH --error=slurm/error/%x_%A_%a.log
 
@@ -18,8 +18,6 @@ if [ "$#" -gt 0 ]; then
   shift
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
 # DATE_TIME="$(date +%Y%m%d_%H%M%S)"
 DATE_TIME="20260208_155518"
 
@@ -29,8 +27,10 @@ TRAIN_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/OPEN_ENDED_INSTRUC
 VAL_FILES="/scratch/gpfs/ZHUANGL/gs1693/reason_vlm_datasets/OPEN_ENDED_INSTRUCTION_FOLLOWING_100k/val_rl.verl.jsonl"
 FORMAT_SCORE=0.4
 FILTER_OVERLONG_PROMPTS=True
-MAX_PIXELS=$((4096 * 4096))
-MAX_PROMPT_LENGTH=18432
+# MAX_PIXELS=$((4096 * 4096))
+MAX_PIXELS=$((3072 * 3072))
+# MAX_PROMPT_LENGTH=18432
+MAX_PROMPT_LENGTH=14336
 MAX_RESPONSE_LENGTH=10240
 MAX_TOKENS_DYNAMIC_BSZ=$(($MAX_PROMPT_LENGTH + $MAX_RESPONSE_LENGTH))
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -39,14 +39,16 @@ ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 CRITIC_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 REWARD_FORWARD_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
+MAX_NUM_BATCHED_TOKENS=$MAX_TOKENS_DYNAMIC_BSZ
 TRAINER_TOTAL_STEPS=400 # set to none if want to derive from epochs
 TRAINER_TOTAL_EPOCHS=20
 ULYSSES_SEQUENCE_PARALLEL_SIZE=1 # must divide NUM_GPUS; 1 disables SP
+ACTOR_USE_FSDP_OFFLOAD=True
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/../../set_paths.sh"
+source "./set_paths.sh"
 
-cd "$REPO_ROOT/reason-vlm-rl"
+cd "$RL_CODE_PATH"
 
 export REPO_ROOT
 export ROOT_PATH
@@ -54,9 +56,9 @@ export ROOT_PATH
 ALGORITHM_TAG="${ALGORITHM_TAG:-GSPO_fp16_math_verify}"
 TRAINER_EXPERIMENT_NAME="${TRAINER_EXPERIMENT_NAME:-${ALGORITHM_TAG}_${TRAINER_EXPERIMENT_SUFFIX}_${DATE_TIME}}"
 
-REWARD_FN_PATH="$REPO_ROOT/reason-vlm-rl/verl/utils/reward_score/math_verify_reward_type_boxed.py"
+REWARD_FN_PATH="$RL_CODE_PATH/verl/utils/reward_score/math_verify_reward_type_boxed.py"
 IMAGE_ROOT="$ROOT_PATH/reason_vlm_datasets"
-SYSTEM_PROMPT="$REPO_ROOT/reason-vlm-rl/examples/prompts/system_prompt_chatting.txt"
+SYSTEM_PROMPT="$RL_CODE_PATH/examples/prompts/system_prompt_chatting.txt"
 MODEL_PATH="$HF_HOME/Qwen/Qwen2.5-VL-7B-Instruct"
 
 TRAINER_PROJECT_NAME="verl"
@@ -70,7 +72,7 @@ VLLM_JUDGE_MODEL_NAME="qwen_vllm"
 VLLM_JUDGE_CHAT_TEMPLATE="$HF_HOME/Qwen/Qwen3-32B/qwen3_nonthinking.jinja"
 VLLM_JUDGE_BASE_URL="http://localhost:${VLLM_JUDGE_PORT}/v1"
 
-JUDGE_PROMPT_PATH="$REPO_ROOT/reason-vlm-rl/examples/prompts/llm_judge_reference.txt"
+JUDGE_PROMPT_PATH="$RL_CODE_PATH/examples/prompts/llm_judge_reference.txt"
 JUDGE_DEBUG_OUTPUT_DIR="$DEFAULT_LOCAL_DIR/llm_judge_debug"
 
 export HF_HUB_OFFLINE=1
@@ -91,7 +93,7 @@ export no_proxy="${no_proxy:+${no_proxy},}${LOCAL_NO_PROXY}"
 [ -n "$WANDB_DIR" ] && mkdir -p "$WANDB_DIR"
 
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/shared/llm_judge_server.sh"
+source "$RL_CODE_PATH/examples/model_runs/shared/llm_judge_server.sh"
 llm_judge_setup_and_start
 
 export NCCL_DEBUG=INFO
@@ -115,7 +117,7 @@ if [ -n "${SLURM_JOB_ID:-}" ] && command -v scontrol >/dev/null 2>&1; then
 fi
 
 python3 -m verl.trainer.main_ppo \
-  --config-path="${SCRIPT_DIR}/config" \
+  --config-path="$RL_CODE_PATH/examples/model_runs/config" \
   --config-name='gspo_llmjudge_shared' \
   data.train_files="$TRAIN_FILES" \
   data.val_files="$VAL_FILES" \
@@ -124,8 +126,12 @@ python3 -m verl.trainer.main_ppo \
   data.system_prompt="$SYSTEM_PROMPT" \
   data.max_pixels=$MAX_PIXELS \
   data.filter_overlong_prompts="$FILTER_OVERLONG_PROMPTS" \
+  data.per_batch_domain_weights=null \
   actor_rollout_ref.model.path="$MODEL_PATH" \
   actor_rollout_ref.rollout.name="$ENGINE" \
+  actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS \
+  actor_rollout_ref.actor.fsdp_config.param_offload=$ACTOR_USE_FSDP_OFFLOAD \
+  actor_rollout_ref.actor.fsdp_config.optimizer_offload=$ACTOR_USE_FSDP_OFFLOAD \
   trainer.project_name="$TRAINER_PROJECT_NAME" \
   trainer.experiment_name="$TRAINER_EXPERIMENT_NAME" \
   trainer.n_gpus_per_node="$NUM_GPUS" \

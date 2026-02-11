@@ -30,6 +30,9 @@ We use a single environment for all three repos.
 conda create -n reason-vlm python=3.10 -y
 conda activate reason-vlm
 pip install uv
+module load cudatoolkit/12.9
+module load gcc/11
+uv pip install torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cu129
 
 # reason-vlm-eval (lmms-eval fork)
 cd reason-vlm-eval
@@ -43,16 +46,14 @@ cd ..
 
 # reason-vlm-rl (veRL fork)
 cd reason-vlm-rl
-pip install --no-deps -e .
-pip install --no-cache-dir math-verify[antlr4_13_2] antlr4-python3-runtime==4.9.3 latex2sympy2
+uv pip install -e .
 cd ..
 
 # Shared packages / overrides
 pip install git+https://github.com/huggingface/transformers
-uv pip install vllm --torch-backend=auto
-uv pip install flash-attn --no-build-isolation
-uv pip install deepspeed qwen-vl-utils==0.0.14 mathruler
-uv pip install math-verify
+uv pip install vllm==0.11.1 --torch-backend=auto
+MAX_JOBS=64 python -m pip -v install flash-attn --no-build-isolation --no-cache-dir
+uv pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify nltk langdetect omegaconf tensordict hydra-core uvloop==0.21.0
 ```
 Re-run the `uv pip install -e .` commands after pulling repo changes that modify dependencies.
 
@@ -202,18 +203,13 @@ conda create -n reason-vlm-base python=3.10 -y
 conda activate reason-vlm-base
 module load cudatoolkit/12.8 # ensure nvcc -> 12.8
 pip install torch==2.9.0 torchvision==0.24.0 torchaudio==2.9.0 --index-url https://download.pytorch.org/whl/cu128
-pip install vllm==0.11.1
-pip install vllm==0.12.0
 pip install vllm==0.15.1
-# chose the right vllm ver.
-# vllm >= 0.12.0 needs patch in verl which has been merged in latest main branch
-# vllm >= 0.15.0 molmo2
-# vllm >= 0.11.1 bee
 cd reason-vlm-rl
 pip install -e "."
 pip install deepspeed qwen-vl-utils==0.0.14 mathruler math_verify nltk langdetect
 MAX_JOBS=64 python -m pip -v install flash-attn --no-build-isolation --no-cache-dir
-pip uninstall uvloop
+pip install uvloop==0.21.0
+# pip uninstall uvloop
 # or from wheel which exists for such setting. but with MAX_JOBS=64, I think is pretty fast 
 
 git checkout feature/base
