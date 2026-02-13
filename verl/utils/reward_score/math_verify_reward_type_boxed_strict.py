@@ -121,6 +121,43 @@ def _extract_boxed_contents(text: str) -> list[str]:
     return contents
 
 
+def _extract_last_boxed_bracket_content(text: str) -> str | None:
+    """Return payload from the last malformed '\\boxed[...]' block, if present."""
+    if not text:
+        return None
+
+    idx = 0
+    last_content: str | None = None
+    while True:
+        start = text.find(r"\boxed", idx)
+        if start == -1:
+            break
+        cursor = start + len(r"\boxed")
+        while cursor < len(text) and text[cursor].isspace():
+            cursor += 1
+        if cursor >= len(text):
+            break
+        if text[cursor] != "[":
+            idx = cursor + 1
+            continue
+        cursor += 1
+        depth = 1
+        content_start = cursor
+        while cursor < len(text) and depth > 0:
+            ch = text[cursor]
+            if ch == "[":
+                depth += 1
+            elif ch == "]":
+                depth -= 1
+            cursor += 1
+        if depth == 0:
+            last_content = text[content_start : cursor - 1].strip()
+            idx = cursor
+        else:
+            break
+    return last_content
+
+
 def _strip_tex_text_wrapper(text: str) -> str:
     if not text:
         return text
@@ -149,6 +186,59 @@ def _strip_tex_text_wrapper(text: str) -> str:
     if trailing:
         return text
     return content
+
+
+def _strict_json_array_text(text: str) -> str | None:
+    candidate = text.strip()
+    if not candidate:
+        return None
+    try:
+        parsed = json.loads(candidate)
+    except Exception:
+        return None
+    if not isinstance(parsed, list):
+        return None
+    return candidate
+
+
+def _extract_last_json_array_fragment(text: str) -> str | None:
+    """Extract and validate the last JSON-array-looking fragment from free text."""
+    if not text:
+        return None
+    candidates = re.findall(r"\[\s*\{.*?\}\s*\]", text, re.DOTALL)
+    for candidate in reversed(candidates):
+        strict = _strict_json_array_text(candidate)
+        if strict:
+            return strict
+    return None
+
+
+def _extract_grounding_clicking_answer(answer_text: str) -> str | None:
+    # Grounding/clicking extraction order: valid \boxed{} -> \boxed[] payload -> whole answer -> last JSON array fragment.
+    candidate = answer_text.strip()
+    if not candidate:
+        return None
+
+    boxed_values = _extract_boxed_contents(candidate)
+    if boxed_values and boxed_values[-1]:
+        strict = _strict_json_array_text(boxed_values[-1])
+        if strict:
+            return strict
+
+    malformed_bracket = _extract_last_boxed_bracket_content(candidate)
+    if malformed_bracket:
+        strict = _strict_json_array_text(malformed_bracket)
+        if strict:
+            return strict
+
+    strict = _strict_json_array_text(candidate)
+    if strict:
+        return strict
+
+    if r"\boxed" in candidate:
+        return _extract_last_json_array_fragment(candidate)
+
+    return None
 
 
 def _extract_tolerance(extra_info: Any) -> float | None:
@@ -875,6 +965,12 @@ def format_reward(predict_str: str, extra_info: Any | None = None) -> float:
         if len(boxed_values) == 1 and boxed_values[0]:
             return 1.0
         return 1.0 - _FORMAT_BOXED_WEIGHT
+    if reward_type in {"grounding", "clicking"}:
+        if r"\boxed" in answer_text:
+            boxed_values = _extract_boxed_contents(answer_text)
+            if len(boxed_values) == 1 and boxed_values[0]:
+                return 1.0
+            return 1.0 - _FORMAT_BOXED_WEIGHT
 
     return 1.0
 
@@ -889,10 +985,15 @@ def acc_reward(predict_str: str, ground_truth: str, use_boxed: bool = False, ext
         boxed_values = _extract_boxed_contents(stripped_predicted)
         if boxed_values and boxed_values[-1]:
             stripped_predicted = boxed_values[-1].strip()
+        elif r"\boxed" in stripped_predicted:
+            malformed_bracket = _extract_last_boxed_bracket_content(stripped_predicted)
+            if malformed_bracket:
+                stripped_predicted = malformed_bracket
     elif reward_type in {"grounding", "clicking"}:
-        boxed_values = _extract_boxed_contents(stripped_predicted)
-        if boxed_values and boxed_values[-1]:
-            stripped_predicted = boxed_values[-1].strip()
+        strict_payload = _extract_grounding_clicking_answer(stripped_predicted)
+        if not strict_payload:
+            return 0.0
+        stripped_predicted = strict_payload
     if not stripped_predicted:
         return 0.0
 
