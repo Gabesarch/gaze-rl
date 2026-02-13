@@ -33,7 +33,7 @@ FORMAT_SCORE=0.2
 FILTER_OVERLONG_PROMPTS=False
 MAX_PIXELS=$((3072 * 3072))
 MAX_PROMPT_LENGTH=14336
-MAX_RESPONSE_LENGTH=10240
+MAX_RESPONSE_LENGTH=14336
 MAX_TOKENS_DYNAMIC_BSZ=$(($MAX_PROMPT_LENGTH + $MAX_RESPONSE_LENGTH))
 ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
 ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU=$MAX_TOKENS_DYNAMIC_BSZ
@@ -82,6 +82,16 @@ VLLM_JUDGE_BASE_URL="http://localhost:${VLLM_JUDGE_PORT}/v1"
 
 JUDGE_PROMPT_PATH="$RL_CODE_PATH/examples/prompts/llm_judge_reference.txt"
 JUDGE_DEBUG_OUTPUT_DIR="$DEFAULT_LOCAL_DIR/llm_judge_debug"
+
+# export VLLM_JUDGE_GPU_MEMORY_UTILIZATION=0.3
+# export VLLM_JUDGE_MAX_MODEL_LEN=32768
+# export VLLM_JUDGE_MAX_NUM_SEQS=32
+# export VLLM_JUDGE_MAX_NUM_BATCHED_TOKENS=32768
+# export VLLM_JUDGE_ENABLE_PREFIX_CACHING=false
+# export VLLM_JUDGE_ENABLE_CHUNKED_PREFILL=false
+# export VLLM_JUDGE_FLASHINFER_WORKSPACE_BUFFER_SIZE=134217728
+export VLLM_JUDGE_SLEEP_LEVEL=1
+JUDGE_TIMEOUT=300
 
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
@@ -161,8 +171,12 @@ python3 -m verl.trainer.main_ppo \
   +reward_model.reward_kwargs.llm_judge_kwargs.api_key="$VLLM_JUDGE_API_KEY" \
   +reward_model.reward_kwargs.llm_judge_kwargs.model_name="$VLLM_JUDGE_MODEL_NAME" \
   +reward_model.reward_kwargs.llm_judge_kwargs.port="$VLLM_JUDGE_PORT" \
+  reward_model.reward_kwargs.llm_judge_kwargs.timeout=$JUDGE_TIMEOUT \
   +reward_model.reward_kwargs.llm_judge_kwargs.prompt_path="$JUDGE_PROMPT_PATH" \
   +reward_model.reward_kwargs.llm_judge_kwargs.debug_output_dir="$JUDGE_DEBUG_OUTPUT_DIR" \
+  reward_model.reward_kwargs.llm_judge_kwargs.max_concurrent_requests=32 \
+  reward_model.reward_kwargs.llm_judge_kwargs.sleep_level=$VLLM_JUDGE_SLEEP_LEVEL \
+  reward_model.reward_kwargs.llm_judge_kwargs.enable_sleep_mode=True \
   actor_rollout_ref.actor.ppo_max_token_len_per_gpu=$ACTOR_PPO_MAX_TOKEN_LEN_PER_GPU \
   actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=$ACTOR_ROLLOUT_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
   actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=$ACTOR_REF_LOG_PROB_MAX_TOKEN_LEN_PER_GPU \
@@ -175,4 +189,4 @@ python3 -m verl.trainer.main_ppo \
   trainer.total_epochs=$TRAINER_TOTAL_EPOCHS \
   actor_rollout_ref.actor.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE \
   actor_rollout_ref.ref.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE \
-  critic.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE |& tee log.txt
+  critic.ulysses_sequence_parallel_size=$ULYSSES_SEQUENCE_PARALLEL_SIZE

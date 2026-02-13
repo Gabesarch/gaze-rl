@@ -33,6 +33,7 @@ _FORMAT_PATTERN = re.compile(
     r"<think>(?:(?!<think>|</think>).)*</think>\s*<answer>.*?</answer>\s*\Z",
     re.DOTALL,
 )
+_THINK_PATTERN = re.compile(r"<think>(?P<think>(?:(?!<think>|</think>).)*)</think>", re.DOTALL)
 _ANSWER_PATTERN = re.compile(r"<answer>(.*?)</answer>", re.DOTALL)
 _BOXED_REWARD_TYPES = {
     "string_match",
@@ -72,6 +73,10 @@ def _log_timeout(context: str, truth: Any, pred: Any) -> None:
 def _is_single_letter_choice(text: str) -> bool:
     trimmed = text.strip()
     return len(trimmed) == 1 and trimmed.isalpha()
+
+
+def _has_single_tag_pair(text: str, open_tag: str, close_tag: str) -> bool:
+    return text.count(open_tag) == 1 and text.count(close_tag) == 1
 
 
 def _extract_answer(predict_str: str) -> str:
@@ -847,7 +852,17 @@ def format_reward(predict_str: str, extra_info: Any | None = None) -> float:
     if not predict_str:
         return 0.0
 
+    if not _has_single_tag_pair(predict_str, "<think>", "</think>"):
+        return 0.0
+    if not _has_single_tag_pair(predict_str, "<answer>", "</answer>"):
+        return 0.0
+
     if not re.fullmatch(_FORMAT_PATTERN, predict_str):
+        return 0.0
+
+    # Require non-whitespace reasoning content in the think block.
+    think_match = _THINK_PATTERN.search(predict_str)
+    if not think_match or not think_match.group("think").strip():
         return 0.0
 
     answer_text = _extract_answer(predict_str).strip()
