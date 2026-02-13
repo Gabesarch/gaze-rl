@@ -206,31 +206,19 @@ def _extract_last_json_array_fragment(text: str) -> str | None:
 
 
 def _extract_grounding_clicking_answer(answer_text: str) -> str | None:
-    # Grounding/clicking extraction order: valid \boxed{} -> \boxed[] payload -> whole answer -> last JSON array fragment.
+    # Grounding/clicking extraction order:
+    # - if one-or-more valid \boxed{} blocks exist, use the last boxed payload
+    # - otherwise, use raw answer text
+    # No malformed-boxed recovery here; malformed boxed should fail strict JSON parsing.
     candidate = answer_text.strip()
     if not candidate:
         return None
 
     boxed_values = _extract_boxed_contents(candidate)
     if boxed_values and boxed_values[-1]:
-        strict = _strict_json_array_text(boxed_values[-1])
-        if strict:
-            return strict
+        return _strict_json_array_text(boxed_values[-1])
 
-    malformed_bracket = _extract_last_boxed_bracket_content(candidate)
-    if malformed_bracket:
-        strict = _strict_json_array_text(malformed_bracket)
-        if strict:
-            return strict
-
-    strict = _strict_json_array_text(candidate)
-    if strict:
-        return strict
-
-    if r"\boxed" in candidate:
-        return _extract_last_json_array_fragment(candidate)
-
-    return None
+    return _strict_json_array_text(candidate)
 
 
 def _extract_tolerance(extra_info: Any) -> float | None:
@@ -948,10 +936,10 @@ def format_reward(predict_str: str, extra_info: Any | None = None) -> float:
             return 1.0
         return 1.0 - _FORMAT_BOXED_WEIGHT
     if reward_type in {"grounding", "clicking"}:
-        if r"\boxed" in answer_text:
-            boxed_values = _extract_boxed_contents(answer_text)
-            if len(boxed_values) == 1 and boxed_values[0]:
-                return 1.0
+        # For grounding/clicking, only penalize repeated boxed usage.
+        # A single malformed \boxed (e.g. \boxed[...]) keeps full format score;
+        # accuracy path already returns 0 when strict JSON parsing fails.
+        if answer_text.count(r"\boxed") > 1:
             return 1.0 - _FORMAT_BOXED_WEIGHT
 
     return 1.0
