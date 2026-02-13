@@ -50,7 +50,7 @@ ACTOR_USE_FSDP_OFFLOAD=True
 # export WANDB_MODE=offline
 
 # shellcheck source=/dev/null
-source "./set_paths_updated.sh"
+source "./set_paths.sh"
 
 cd "$RL_CODE_PATH"
 

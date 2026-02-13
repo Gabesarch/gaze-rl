@@ -60,7 +60,7 @@ TRAINER_EXPERIMENT_NAME="${TRAINER_EXPERIMENT_NAME:-${ALGORITHM_TAG}_${TRAINER_E
 REWARD_FN_PATH="$RL_CODE_PATH/verl/utils/reward_score/math_verify_reward_type_boxed.py"
 IMAGE_ROOT="$ROOT_PATH/reason_vlm_datasets"
 SYSTEM_PROMPT="$RL_CODE_PATH/examples/prompts/system_prompt_chatting.txt"
-MODEL_PATH="$HF_HOME/Qwen/Qwen3-VL-8B-Thinking"
+MODEL_PATH="$HF_HOME/Qwen/Qwen3-VL-8B-Instruct"
 
 TRAINER_PROJECT_NAME="verl"
 DEFAULT_LOCAL_DIR="$ROOT_PATH/checkpoints/${TRAINER_PROJECT_NAME}/${TRAINER_EXPERIMENT_NAME}"

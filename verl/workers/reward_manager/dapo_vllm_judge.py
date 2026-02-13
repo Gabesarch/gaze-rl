@@ -453,9 +453,11 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             _LOGGER.warning("vLLM server is_sleeping failed: %s", exc)
         return None
 
-    def _wait_sleep_state(self, expect_sleeping: bool, timeout: float = 30.0) -> None:
+    def _wait_sleep_state(self, expect_sleeping: bool, timeout: float | None = None) -> None:
         if not self._judge_server_root:
             return
+        if timeout is None:
+            timeout = self._judge_timeout
         start = time.time()
         last = None
         while True:
@@ -490,7 +492,7 @@ class DAPOVLLMJudgeRewardManager(AbstractRewardManager):
             self._sleep_local_llm()
             return
         self._post_server_action("reset_prefix_cache")
-        self._post_server_action("reset_mm_cache")
+        # self._post_server_action("reset_mm_cache")
         _LOGGER.info("vLLM judge sleep(level=%s)", self._judge_sleep_level)
         self._post_sleep_wake("sleep", level=self._judge_sleep_level)
         self._wait_sleep_state(expect_sleeping=True)
